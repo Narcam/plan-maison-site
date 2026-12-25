@@ -1,0 +1,173 @@
+// =========================================================================
+// Neutral Demo Plan — Fictional 2-Room Studio (no personal data)
+// Used as the default plan in the public repository.
+// =========================================================================
+import type { PlanMaison } from '../contracts/planSchema.ts';
+
+export function createDemoPlan(): PlanMaison {
+  return {
+    schemaVersion: 1,
+    metadata: {
+      name: 'Studio Démo 2 Pièces',
+      updatedAt: '2026-01-01T12:00:00.000Z',
+      unit: 'm',
+      gridStep: 0.5,
+      description: 'Plan de démonstration fictif neutre (7,0 m × 5,0 m).',
+    },
+    structure: {
+      ground: {
+        centerX: 3.5,
+        centerZ: -2.0,
+        y: -0.53,
+        size: 60,
+        color: '#cbd5c0',
+      },
+      grid: {
+        minX: -1.0,
+        maxX: 8.0,
+        minZ: -6.0,
+        maxZ: 3.0,
+        step: 0.5,
+        y: 0.015,
+      },
+      slabs: [
+        {
+          id: 'slab_sejour',
+          x1: 0.0,
+          x2: 4.5,
+          y1: -0.5,
+          y2: 0.0,
+          z1: -5.0,
+          z2: 0.0,
+          material: 'floorTile',
+          group: 'static',
+        },
+        {
+          id: 'slab_chambre',
+          x1: 4.5,
+          x2: 7.0,
+          y1: -0.5,
+          y2: 0.0,
+          z1: -5.0,
+          z2: -2.0,
+          material: 'floorParquet',
+          group: 'static',
+        },
+        {
+          id: 'slab_sdb',
+          x1: 4.5,
+          x2: 7.0,
+          y1: -0.5,
+          y2: 0.0,
+          z1: -2.0,
+          z2: 0.0,
+          material: 'floorRear',
+          group: 'static',
+        },
+        {
+          id: 'slab_balcon',
+          x1: 0.0,
+          x2: 4.5,
+          y1: -0.5,
+          y2: -0.05,
+          z1: 0.0,
+          z2: 1.8,
+          material: 'deckWood',
+          group: 'terrace',
+        },
+        {
+          id: 'slab_ceiling',
+          x1: 0.0,
+          x2: 7.0,
+          y1: 2.5,
+          y2: 2.58,
+          z1: -5.0,
+          z2: 0.0,
+          material: 'ceiling',
+          group: 'ceiling',
+        },
+      ],
+      pendantLights: [
+        { x: 2.2, z: -2.2, ceilingY: 2.5 },
+        { x: 5.75, z: -3.5, ceilingY: 2.5 },
+      ],
+    },
+    rooms: [
+      {
+        id: 'room_sejour',
+        label: 'Séjour / Cuisine',
+        x: 2.25,
+        y: 1.4,
+        z: -2.5,
+        isRear: false,
+        bounds: { x1: 0.0, x2: 4.5, z1: -5.0, z2: 0.0, floorY: 0.0 },
+      },
+      {
+        id: 'room_chambre',
+        label: 'Chambre',
+        x: 5.75,
+        y: 1.4,
+        z: -3.5,
+        isRear: false,
+        bounds: { x1: 4.5, x2: 7.0, z1: -5.0, z2: -2.0, floorY: 0.0 },
+      },
+      {
+        id: 'room_sdb',
+        label: 'Salle d\'eau',
+        x: 5.75,
+        y: 1.4,
+        z: -1.0,
+        isRear: false,
+        bounds: { x1: 4.5, x2: 7.0, z1: -2.0, z2: 0.0, floorY: 0.0 },
+      },
+      {
+        id: 'room_balcon',
+        label: 'Balcon',
+        x: 2.25,
+        y: 0.8,
+        z: 0.9,
+        isRear: false,
+        bounds: { x1: 0.0, x2: 4.5, z1: 0.0, z2: 1.8, floorY: -0.05 },
+      },
+    ],
+    cameraPresets: [
+      { id: 'global', label: 'Vue 3D', pos: [3.5, 10.5, 9.5], target: [3.5, 0.2, -2.0] },
+      { id: 'top2d', label: 'Plan 2D', pos: [3.5, 16.0, -1.9], target: [3.5, 0.0, -2.0] },
+      { id: 'sejour', label: 'Séjour', pos: [0.9, 3.6, 2.2], target: [2.5, 0.6, -3.0] },
+      { id: 'chambre', label: 'Chambre', pos: [3.6, 3.8, -0.5], target: [5.8, 0.6, -3.6] },
+      { id: 'sdb', label: 'Salle d\'eau', pos: [3.5, 3.6, 1.4], target: [5.8, 0.5, -1.0] },
+    ],
+    items: [
+      // Murs périphériques (layer: 'plan')
+      { id: 'demo_w1', layer: 'plan', type: 'wall_ext', name: 'Mur Sud Ouest', zone: 'Séjour / Cuisine', x: 0.75, y: 0, z: -0.1, rotY: 0, w: 1.5, h: 2.5, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+      { id: 'demo_w2', layer: 'plan', type: 'french_door', name: 'Baie Balcon', zone: 'Séjour / Cuisine', x: 2.3, y: 0, z: -0.1, rotY: 0, w: 1.6, h: 2.15, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+      { id: 'demo_w3', layer: 'plan', type: 'wall_ext', name: 'Mur Sud Est', zone: 'Salle d\'eau', x: 5.05, y: 0, z: -0.1, rotY: 0, w: 3.9, h: 2.5, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+      { id: 'demo_w4', layer: 'plan', type: 'wall_ext', name: 'Mur Nord', zone: 'Séjour / Cuisine', x: 3.5, y: 0, z: -4.9, rotY: 0, w: 7.0, h: 2.5, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+      { id: 'demo_w5', layer: 'plan', type: 'wall_ext', name: 'Mur Ouest', zone: 'Séjour / Cuisine', x: 0.1, y: 0, z: -2.5, rotY: 90, w: 5.0, h: 2.5, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+      { id: 'demo_w6', layer: 'plan', type: 'wall_ext', name: 'Mur Est Nord', zone: 'Chambre', x: 6.9, y: 0, z: -4.15, rotY: -90, w: 1.7, h: 2.5, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+      { id: 'demo_w7', layer: 'plan', type: 'window_unit', name: 'Fenêtre Chambre', zone: 'Chambre', x: 6.9, y: 0, z: -2.85, rotY: -90, w: 1.0, h: 2.1, d: 0.2, color: 'wallExt', locked: false, isRear: false, sillH: 0.95 },
+      { id: 'demo_w8', layer: 'plan', type: 'wall_ext', name: 'Mur Est Sud', zone: 'Salle d\'eau', x: 6.9, y: 0, z: -1.15, rotY: -90, w: 2.3, h: 2.5, d: 0.2, color: 'wallExt', locked: false, isRear: false },
+
+      // Cloisons intérieures
+      { id: 'demo_c1', layer: 'plan', type: 'wall_int', name: 'Cloison Séjour/Chambre (N)', zone: 'Chambre', x: 4.5, y: 0, z: -4.05, rotY: 90, w: 1.5, h: 2.5, d: 0.1, color: 'wallInt', locked: false, isRear: false },
+      { id: 'demo_c2', layer: 'plan', type: 'wall_int', name: 'Cloison Séjour/SDB (S)', zone: 'Salle d\'eau', x: 4.5, y: 0, z: -0.95, rotY: 90, w: 1.5, h: 2.5, d: 0.1, color: 'wallInt', locked: false, isRear: false },
+      { id: 'demo_c3', layer: 'plan', type: 'wall_int', name: 'Cloison Chambre/SDB', zone: 'Chambre', x: 5.75, y: 0, z: -2.0, rotY: 0, w: 2.3, h: 2.5, d: 0.1, color: 'wallInt', locked: false, isRear: false },
+
+      // Meubles (layer: 'furniture')
+      { id: 'demo_f1', layer: 'furniture', type: 'kitchen_sink_counter', name: 'Kitchenette', zone: 'Séjour / Cuisine', x: 1.7, y: 0, z: -4.48, rotY: 0, w: 2.4, h: 0.9, d: 0.62, color: 'lightOak', locked: false, isRear: false },
+      { id: 'demo_f2', layer: 'furniture', type: 'fridge', name: 'Réfrigérateur', zone: 'Séjour / Cuisine', x: 3.4, y: 0, z: -4.48, rotY: 0, w: 0.65, h: 1.85, d: 0.62, color: 'silver', locked: false, isRear: false },
+      { id: 'demo_f3', layer: 'furniture', type: 'dining_table', name: 'Table repas', zone: 'Séjour / Cuisine', x: 1.4, y: 0, z: -2.8, rotY: 0, w: 1.3, h: 0.75, d: 0.8, color: 'mediumOak', locked: false, isRear: false },
+      { id: 'demo_f4', layer: 'furniture', type: 'dining_chair', name: 'Chaise 1', zone: 'Séjour / Cuisine', x: 1.1, y: 0, z: -2.2, rotY: 180, w: 0.44, h: 0.9, d: 0.44, color: 'mediumOak', locked: false, isRear: false },
+      { id: 'demo_f5', layer: 'furniture', type: 'dining_chair', name: 'Chaise 2', zone: 'Séjour / Cuisine', x: 1.7, y: 0, z: -2.2, rotY: 180, w: 0.44, h: 0.9, d: 0.44, color: 'mediumOak', locked: false, isRear: false },
+      { id: 'demo_f6', layer: 'furniture', type: 'sofa_straight', name: 'Canapé 3 places', zone: 'Séjour / Cuisine', x: 1.5, y: 0, z: -1.1, rotY: 0, w: 2.0, h: 0.86, d: 0.9, color: 'sofaGray', locked: false, isRear: false },
+      { id: 'demo_f7', layer: 'furniture', type: 'coffee_table', name: 'Table basse', zone: 'Séjour / Cuisine', x: 2.9, y: 0, z: -1.6, rotY: 90, w: 0.9, h: 0.42, d: 0.5, color: 'lightOak', locked: false, isRear: false },
+      { id: 'demo_f8', layer: 'furniture', type: 'bed_double', name: 'Lit double 140', zone: 'Chambre', x: 5.75, y: 0, z: -3.75, rotY: 0, w: 1.45, h: 0.92, d: 1.95, color: 'fabricBeige', locked: false, isRear: false },
+      { id: 'demo_f9', layer: 'furniture', type: 'nightstand', name: 'Chevet', zone: 'Chambre', x: 4.82, y: 0, z: -4.52, rotY: 0, w: 0.36, h: 0.52, d: 0.36, color: 'lightOak', locked: false, isRear: false },
+      { id: 'demo_f10', layer: 'furniture', type: 'shower_cabin', name: 'Cabine de douche', zone: 'Salle d\'eau', x: 6.32, y: 0, z: -0.68, rotY: 180, w: 0.9, h: 2.0, d: 0.9, color: 'ceramicWhite', locked: false, isRear: false },
+      { id: 'demo_f11', layer: 'furniture', type: 'vanity_single', name: 'Meuble vasque', zone: 'Salle d\'eau', x: 5.25, y: 0, z: -1.66, rotY: 0, w: 0.7, h: 0.85, d: 0.44, color: 'lightOak', locked: false, isRear: false },
+      { id: 'demo_f12', layer: 'furniture', type: 'wc_floor', name: 'WC', zone: 'Salle d\'eau', x: 6.38, y: 0, z: -1.58, rotY: -90, w: 0.38, h: 0.78, d: 0.62, color: 'ceramicWhite', locked: false, isRear: false },
+      { id: 'demo_f13', layer: 'furniture', type: 'outdoor_armchair', name: 'Fauteuil balcon', zone: 'Balcon', x: 0.95, y: -0.05, z: 0.95, rotY: 90, w: 0.56, h: 0.8, d: 0.52, color: 'sageGreen', locked: false, isRear: false },
+      { id: 'demo_f14', layer: 'furniture', type: 'lounge_table', name: 'Table basse balcon', zone: 'Balcon', x: 1.7, y: -0.05, z: 0.95, rotY: 0, w: 0.45, h: 0.4, d: 0.45, color: 'sageGreen', locked: false, isRear: false },
+    ],
+  };
+}

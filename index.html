@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self';"
+  />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <title>Plan Maison 3D</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Floating 3D-Projected Labels Layer -->
+  <div id="labels-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden fixed z-50 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-xl pointer-events-none" role="status" aria-live="polite"></div>
+
+  <!-- Error Fallback Box -->
+  <div id="error-box" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-800">
+      <h2 class="text-lg font-bold text-red-600 mb-2">Erreur de chargement 3D</h2>
+      <p id="error-message" class="text-sm text-slate-600 mb-4">Impossible d'initialiser le moteur 3D WebGL.</p>
+      <p class="text-xs text-slate-500 mb-4">Vérifiez que WebGL est activé dans votre navigateur puis rechargez la page.</p>
+      <button id="btn-error-reload" type="button" class="px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-xl">Réessayer</button>
+    </div>
+  </div>
+
+  <!-- Mount point for editor-only hidden file input (never mounted in readonly mode) -->
+  <div id="editor-hidden-slot"></div>
+
+  <!-- Top Toolbar -->
+  <header id="app-header" class="app-header fixed z-30 flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-1.5 md:gap-2 pointer-events-none">
+    <!-- Brand + Camera Presets (horizontal scroll on mobile) -->
+    <div class="glass-panel pointer-events-auto rounded-2xl px-2.5 py-1.5 md:px-3 md:py-2 flex items-center gap-2 max-w-full min-w-0">
+      <div class="flex items-center gap-1.5 pr-2 border-r border-slate-300/70 shrink-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-sm shrink-0"></span>
+        <div class="min-w-0">
+          <h1 id="plan-title" class="text-[11px] md:text-xs font-bold text-slate-900 leading-tight whitespace-nowrap truncate max-w-[120px] sm:max-w-[200px]">Plan Maison 3D</h1>
+          <p id="plan-subtitle" class="hidden sm:block text-[10px] text-slate-500 leading-tight whitespace-nowrap">1 car. = 50 cm</p>
+        </div>
+      </div>
+
+      <div id="camera-buttons" class="camera-strip flex items-center gap-1 min-w-0 flex-1"></div>
+    </div>
+
+    <!-- Right Controls: Common Viewer Controls + Editor Slot -->
+    <div class="glass-panel pointer-events-auto rounded-2xl px-2 py-1 md:px-2.5 md:py-1.5 flex items-center gap-1 md:gap-1.5 self-start md:self-auto max-w-full overflow-x-auto custom-scroll">
+      <button id="btn-recenter" type="button" title="Recentrer la caméra sur la vue d'ensemble" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-white/90 text-slate-700 hover:bg-slate-100 border border-slate-200/80 transition whitespace-nowrap shrink-0">
+        ⌖ <span class="hidden sm:inline">Recentrer</span>
+      </button>
+      <button id="btn-toggle-display" type="button" title="Ouvrir ou fermer le panneau Affichage" aria-expanded="false" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-white/90 text-slate-700 hover:bg-slate-100 border border-slate-200/80 transition whitespace-nowrap shrink-0">
+        ⚙ <span class="hidden sm:inline">Affichage</span>
+      </button>
+
+      <!-- Google Drive Read-Only Controls -->
+      <div id="drive-controls" class="flex items-center gap-1 border-l border-slate-300/70 pl-1.5 ml-0.5 shrink-0">
+        <span id="drive-status-badge" class="hidden md:inline-flex items-center px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-100 text-slate-600 whitespace-nowrap">Démo locale</span>
+        <button id="btn-drive-connect" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white transition whitespace-nowrap shrink-0">
+          Connexion Google
+        </button>
+        <button id="btn-drive-refresh" type="button" title="Actualiser plan_maison.json depuis Google Drive" class="hidden px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition whitespace-nowrap shrink-0">
+          ↻ <span class="hidden sm:inline">Actualiser</span>
+        </button>
+      </div>
+
+      <!-- Mount point for editor-only toolbar buttons (never mounted in readonly mode) -->
+      <div id="editor-toolbar-slot" class="contents"></div>
+    </div>
+  </header>
+
+  <!-- Left Dock: Display Options (+ Add Catalog mounted only in editor mode) -->
+  <aside id="left-panel" class="left-dock fixed z-20 flex items-start gap-1.5 pointer-events-none">
+    <div id="left-panel-body" class="glass-panel pointer-events-auto rounded-2xl w-72 max-w-[calc(100vw-2rem)] max-h-full flex flex-col overflow-hidden transition-all">
+      <!-- Header / Tabs slot -->
+      <div id="left-panel-header" class="p-2 border-b border-slate-200/80 shrink-0 flex items-center justify-between">
+        <span class="text-xs font-bold text-slate-800 px-1">⚙ Affichage</span>
+        <button id="btn-close-display-mobile" type="button" title="Fermer le panneau Affichage" class="md:hidden w-7 h-7 rounded-lg hover:bg-slate-200/70 text-slate-600 font-bold text-sm">×</button>
+      </div>
+
+      <!-- Mount point for editor-only Catalog tab -->
+      <div id="editor-add-tab-slot" class="contents"></div>
+
+      <!-- Tab: Display Options -->
+      <div id="panel-tab-display" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-3 text-xs text-slate-700">
+        <div class="space-y-1.5">
+          <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Hauteur des murs</span>
+          <div class="grid grid-cols-2 gap-1 bg-slate-200/70 p-0.5 rounded-xl">
+            <button id="btn-walls-cut" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-white text-slate-900 shadow-sm transition">Coupe (1,3m)</button>
+            <button id="btn-walls-full" type="button" class="py-1.5 px-2 rounded-lg text-[11px] font-medium text-slate-600 hover:text-slate-900 transition">Complets (2,5m)</button>
+          </div>
+        </div>
+
+        <div class="space-y-2 border-t border-slate-200/80 pt-2.5">
+          <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Visibilité</span>
+          <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
+            <span>Plafond (2,50 m)</span>
+            <input type="checkbox" id="toggle-ceiling" class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
+            <span>Étiquettes des pièces</span>
+            <input type="checkbox" id="toggle-labels" checked class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
+            <span>Étiquettes des meubles</span>
+            <input type="checkbox" id="toggle-item-labels" class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
+            <span>Grille 50 cm (Plan papier)</span>
+            <input type="checkbox" id="toggle-grid" class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
+            <span>Partie nuit &amp; annexes</span>
+            <input type="checkbox" id="toggle-rear" checked class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
+            <span>Mode Maquette neutre (Clay)</span>
+            <input type="checkbox" id="toggle-clay" class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+          </label>
+        </div>
+
+        <!-- Mount point for editor-only snap selector -->
+        <div id="editor-snap-slot" class="contents"></div>
+
+        <div class="border-t border-slate-200/80 pt-2.5 space-y-2">
+          <div class="flex items-center justify-between text-[11px] text-slate-500">
+            <span>Éléments dans le plan</span>
+            <span id="stat-item-count" class="font-bold text-slate-800">0</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500">
+            <span>Orientation</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-200/80 font-bold text-slate-700">N ↑ / S ↓</span>
+          </div>
+          <div id="drive-updated-row" class="hidden flex items-center justify-between text-[11px] text-slate-500">
+            <span>Mise à jour Drive</span>
+            <span id="stat-drive-updated" class="font-semibold text-slate-700"></span>
+          </div>
+          <!-- Mount point for editor-only reset button -->
+          <div id="editor-reset-slot" class="contents"></div>
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-toggle-left" type="button" title="Replier/ouvrir le panneau" class="hidden md:flex glass-panel pointer-events-auto rounded-xl w-8 h-8 items-center justify-center text-xs font-bold text-slate-700 hover:bg-white transition shrink-0">
+      «
+    </button>
+  </aside>
+
+  <!-- Mount point for editor-only Inspector Panel (never mounted in readonly mode) -->
+  <div id="editor-inspector-slot"></div>
+
+  <!-- Read-Only Item Info Sheet (Bottom Sheet on mobile < 768px, side card on desktop) -->
+  <aside id="readonly-info-sheet" class="hidden info-sheet z-30 pointer-events-none" aria-live="polite" aria-label="Fiche informative de l'élément">
+    <div class="glass-panel pointer-events-auto info-sheet-card p-3.5 text-xs text-slate-700 space-y-2.5">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-200/80 pb-2">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 mb-1">
+            <span id="info-type-badge" class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-900 text-white">Élément</span>
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">Lecture seule</span>
+          </div>
+          <h2 id="info-name" class="text-sm font-bold text-slate-900 leading-snug break-words"></h2>
+        </div>
+        <button id="info-close" type="button" title="Fermer la fiche (Échap)" aria-label="Fermer la fiche" class="w-8 h-8 rounded-lg hover:bg-slate-200/70 text-slate-600 font-bold text-base shrink-0">×</button>
+      </div>
+
+      <dl class="grid grid-cols-2 gap-2.5 text-[11.5px]">
+        <div class="col-span-2 bg-white/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60">
+          <dt class="text-[10px] font-bold uppercase text-slate-500">Pièce / Zone</dt>
+          <dd id="info-zone" class="font-semibold text-slate-900 mt-0.5"></dd>
+        </div>
+        <div class="col-span-2 bg-white/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60">
+          <dt class="text-[10px] font-bold uppercase text-slate-500">Dimensions (L × P × H)</dt>
+          <dd id="info-dimensions" class="font-semibold text-slate-900 tabular-nums mt-0.5"></dd>
+        </div>
+        <div class="col-span-2 bg-white/70 rounded-xl px-2.5 py-1.5 border border-slate-200/60 flex items-center justify-between gap-2">
+          <div>
+            <dt class="text-[10px] font-bold uppercase text-slate-500">Matériau / Couleur</dt>
+            <dd id="info-material" class="font-semibold text-slate-900 mt-0.5"></dd>
+          </div>
+          <span id="info-color-swatch" class="w-6 h-6 rounded-full border-2 border-white shadow shrink-0" aria-hidden="true"></span>
+        </div>
+      </dl>
+    </div>
+  </aside>
+
+  <!-- Read-Only Google Drive Welcome / Status Banner -->
+  <div id="drive-welcome-overlay" class="hidden drive-welcome fixed inset-x-0 bottom-0 z-40 p-3 flex justify-center pointer-events-none">
+    <div class="glass-panel pointer-events-auto rounded-2xl w-full max-w-md p-4 shadow-2xl border border-slate-200/90 space-y-3 text-slate-800">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Visionneuse Plan Maison</h2>
+          <p id="drive-welcome-desc" class="text-[11.5px] text-slate-600 mt-0.5">Connectez-vous avec Google pour charger votre plan privé depuis Google Drive (lecture seule stricte).</p>
+        </div>
+        <button id="btn-drive-welcome-dismiss" type="button" title="Masquer ce bandeau" aria-label="Masquer" class="w-7 h-7 rounded-lg hover:bg-slate-200/70 text-slate-500 font-bold shrink-0">×</button>
+      </div>
+
+      <div id="drive-error-box" class="hidden rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-[11.5px] text-red-700" role="alert"></div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-drive-welcome-connect" type="button" class="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition">
+          Se connecter avec Google
+        </button>
+        <button id="btn-drive-welcome-demo" type="button" class="py-2.5 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold transition">
+          Voir la démo
+        </button>
+      </div>
+
+      <!-- Optional fallback folder ID override (hardened per [ARCH-06]) -->
+      <details id="drive-fallback-details" class="text-[11px] text-slate-600">
+        <summary class="cursor-pointer font-semibold text-slate-500 hover:text-slate-800">Paramètres du dossier Drive (secours)</summary>
+        <div class="mt-2 space-y-2 pt-2 border-t border-slate-200/80">
+          <label for="drive-folder-input" class="block text-[10.5px] font-bold uppercase text-slate-500">URL ou ID du dossier Google Drive</label>
+          <div class="flex gap-1.5">
+            <input
+              id="drive-folder-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="drive.google.com/drive/folders/…"
+              class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+            />
+            <button id="btn-drive-folder-save" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shrink-0">
+              OK
+            </button>
+          </div>
+          <p id="drive-folder-feedback" class="hidden text-[10.5px]"></p>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- Bottom Status / Shortcut Bar (hidden on mobile < 768px) -->
+  <footer class="hidden md:block fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[95vw]">
+    <div id="status-bar" class="glass-panel rounded-full px-3.5 py-1.5 text-[11px] text-slate-600 flex items-center gap-3 whitespace-nowrap overflow-hidden">
+      <span id="status-hint">1 doigt / Clic : tourner la vue • Tap / Clic : fiche élément • Molette / Pincement : zoom</span>
+      <span id="status-coords" class="hidden font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700">X: 0,00 | Z: 0,00</span>
+    </div>
+  </footer>
+
+  <!-- Mount point for editor-only Nano Banana Modal (never mounted in readonly mode) -->
+  <div id="editor-nano-slot"></div>
+
+  <!-- ===================================================================== -->
+  <!-- EDITOR-ONLY TEMPLATES (never cloned into the DOM when IS_READONLY)    -->
+  <!-- ===================================================================== -->
+  <template id="tpl-editor-hidden-input">
+    <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" />
+  </template>
+
+  <template id="tpl-editor-toolbar">
+    <div class="h-5 w-px bg-slate-300/70 mx-0.5 shrink-0"></div>
+    <div class="flex items-center bg-slate-200/80 p-0.5 rounded-xl gap-0.5 shrink-0" title="Basculer entre édition des meubles et édition des murs/fenêtres">
+      <button id="mode-furniture" type="button" class="btn-preset active px-2 py-1 rounded-lg text-[11px] font-semibold bg-white/80 text-slate-700 whitespace-nowrap">🛋 Meubles</button>
+      <button id="mode-plan" type="button" class="btn-preset px-2 py-1 rounded-lg text-[11px] font-semibold bg-white/80 text-slate-700 whitespace-nowrap">🧱 Plan (Murs)</button>
+    </div>
+    <div class="h-5 w-px bg-slate-300/70 mx-0.5 shrink-0"></div>
+    <button id="btn-eye-level" type="button" title="Activer la visite à hauteur d'œil (1,60 m) avec ZQSD" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-white/90 text-slate-700 hover:bg-slate-100 border border-slate-200/80 transition whitespace-nowrap shrink-0">
+      👁 1,60 m
+    </button>
+    <div class="h-5 w-px bg-slate-300/70 mx-0.5 shrink-0"></div>
+    <button id="btn-undo" type="button" title="Annuler (Ctrl+Z)" class="icon-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-700 hover:bg-slate-200/70 disabled:opacity-35 shrink-0" disabled>↶</button>
+    <button id="btn-redo" type="button" title="Rétablir (Ctrl+Y)" class="icon-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-700 hover:bg-slate-200/70 disabled:opacity-35 shrink-0" disabled>↷</button>
+    <div class="h-5 w-px bg-slate-300/70 mx-0.5 shrink-0"></div>
+    <button id="btn-export-json" type="button" title="Exporter plan_maison.json (validé Zod)" class="px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 hover:bg-slate-200/70 whitespace-nowrap shrink-0">JSON ↓</button>
+    <button id="btn-import-json" type="button" title="Importer plan_maison.json (validé Zod)" class="px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 hover:bg-slate-200/70 whitespace-nowrap shrink-0">JSON ↑</button>
+    <button id="btn-open-nano" type="button" class="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
+      <span>🍌</span>
+      <span class="hidden sm:inline">Export Nano Banana</span>
+    </button>
+  </template>
+
+  <template id="tpl-editor-left-tabs">
+    <div class="grid grid-cols-2 gap-1 p-2 border-b border-slate-200/80 shrink-0 w-full">
+      <button id="tab-add" type="button" class="tab-btn active py-1.5 rounded-xl text-xs font-semibold">＋ Ajouter</button>
+      <button id="tab-display" type="button" class="tab-btn py-1.5 rounded-xl text-xs font-semibold">⚙ Affichage</button>
+    </div>
+  </template>
+
+  <template id="tpl-editor-add-tab">
+    <div id="panel-tab-add" class="flex-1 flex flex-col min-h-0 p-2.5 gap-2">
+      <input id="catalog-search" type="text" placeholder="Rechercher (baignoire, WC, lit...)" class="w-full px-2.5 py-1.5 rounded-xl text-xs bg-white/90 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900/20" />
+      <div id="catalog-categories" class="flex flex-wrap gap-1 shrink-0"></div>
+      <div id="catalog-list" class="flex-1 overflow-y-auto custom-scroll space-y-1.5 pr-1"></div>
+    </div>
+  </template>
+
+  <template id="tpl-editor-snap">
+    <div class="space-y-1.5 border-t border-slate-200/80 pt-2.5">
+      <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Aimantation (grille)</span>
+      <select id="select-snap" class="w-full px-2.5 py-1.5 rounded-xl bg-white/90 border border-slate-200 text-xs font-medium">
+        <option value="0">Libre (sans aimantation)</option>
+        <option value="0.05" selected>5 cm</option>
+        <option value="0.10">10 cm</option>
+        <option value="0.25">25 cm</option>
+        <option value="0.50">50 cm (1 carreau)</option>
+      </select>
+    </div>
+  </template>
+
+  <template id="tpl-editor-reset">
+    <button id="btn-reset-plan" type="button" class="w-full py-2 rounded-xl text-[11px] font-semibold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition">
+      Recharger le plan de démonstration
+    </button>
+  </template>
+
+  <template id="tpl-editor-inspector">
+    <aside id="inspector-panel" class="hidden fixed top-20 bottom-12 right-2.5 z-20 pointer-events-none flex flex-col justify-start">
+      <div class="glass-panel pointer-events-auto rounded-2xl w-72 max-h-full overflow-y-auto custom-scroll p-3 text-xs text-slate-700 space-y-3">
+        <!-- Header -->
+        <div class="flex items-start justify-between gap-2 border-b border-slate-200/80 pb-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 mb-1">
+              <span id="insp-type-badge" class="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-900 text-white">Objet</span>
+              <span id="insp-lock-badge" class="hidden text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Verrouillé</span>
+            </div>
+            <input id="insp-name-input" type="text" class="w-full text-sm font-bold text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-slate-900 focus:bg-white rounded-lg px-1 -mx-1 focus:outline-none" />
+          </div>
+          <button id="insp-close" type="button" title="Désélectionner (Échap)" class="w-6 h-6 rounded-lg hover:bg-slate-200/70 text-slate-500 font-bold shrink-0">×</button>
+        </div>
+
+        <!-- Zone -->
+        <div>
+          <label class="text-[10px] font-bold text-slate-500 uppercase">Pièce / Zone</label>
+          <input id="insp-zone-input" type="text" class="mt-0.5 w-full px-2 py-1 rounded-lg bg-white/80 border border-slate-200 text-[11px] font-medium focus:outline-none focus:ring-2 focus:ring-slate-900/20" />
+        </div>
+
+        <!-- Transform Mode -->
+        <div class="space-y-1.5">
+          <span class="text-[10px] font-bold text-slate-500 uppercase">Outil 3D</span>
+          <div class="grid grid-cols-2 gap-1 bg-slate-200/70 p-0.5 rounded-xl">
+            <button id="tool-translate" type="button" class="py-1.5 rounded-lg text-[11px] font-semibold bg-white text-slate-900 shadow-sm">✥ Déplacer (G)</button>
+            <button id="tool-rotate" type="button" class="py-1.5 rounded-lg text-[11px] font-medium text-slate-600 hover:text-slate-900">↻ Tourner (R)</button>
+          </div>
+          <label class="flex items-center gap-2 text-[11px] cursor-pointer pt-0.5">
+            <input type="checkbox" id="toggle-move-y" class="w-3.5 h-3.5 accent-slate-900" />
+            <span>Autoriser déplacement vertical (Y)</span>
+          </label>
+        </div>
+
+        <!-- Position (m) -->
+        <div class="space-y-1">
+          <span class="text-[10px] font-bold text-slate-500 uppercase">Position (mètres)</span>
+          <div class="grid grid-cols-3 gap-1.5">
+            <label class="flex flex-col">
+              <span class="text-[10px] text-slate-500">X (O→E)</span>
+              <input id="insp-x" type="number" step="0.05" class="num-input" />
+            </label>
+            <label class="flex flex-col">
+              <span class="text-[10px] text-slate-500">Y (Sol)</span>
+              <input id="insp-y" type="number" step="0.05" class="num-input" />
+            </label>
+            <label class="flex flex-col">
+              <span class="text-[10px] text-slate-500">Z (N→S)</span>
+              <input id="insp-z" type="number" step="0.05" class="num-input" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Dimensions (cm) -->
+        <div class="space-y-1">
+          <span class="text-[10px] font-bold text-slate-500 uppercase">Dimensions (cm)</span>
+          <div class="grid grid-cols-3 gap-1.5">
+            <label class="flex flex-col">
+              <span class="text-[10px] text-slate-500">Largeur</span>
+              <input id="insp-w" type="number" step="5" min="5" class="num-input" />
+            </label>
+            <label class="flex flex-col">
+              <span class="text-[10px] text-slate-500">Profond.</span>
+              <input id="insp-d" type="number" step="5" min="5" class="num-input" />
+            </label>
+            <label class="flex flex-col">
+              <span class="text-[10px] text-slate-500">Hauteur</span>
+              <input id="insp-h" type="number" step="5" min="1" class="num-input" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Rotation (°) -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-slate-500 uppercase">Rotation (°)</span>
+            <input id="insp-rot" type="number" step="15" class="w-16 px-1.5 py-0.5 text-right rounded bg-white/90 border border-slate-200 text-[11px] font-semibold" />
+          </div>
+          <div class="grid grid-cols-4 gap-1">
+            <button type="button" data-rot-delta="-90" class="rot-btn py-1 rounded-lg bg-white/80 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold">-90°</button>
+            <button type="button" data-rot-delta="-15" class="rot-btn py-1 rounded-lg bg-white/80 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold">-15°</button>
+            <button type="button" data-rot-delta="15" class="rot-btn py-1 rounded-lg bg-white/80 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold">+15°</button>
+            <button type="button" data-rot-delta="90" class="rot-btn py-1 rounded-lg bg-white/80 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold">+90°</button>
+          </div>
+        </div>
+
+        <!-- Color / Material Palette -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-slate-500 uppercase">Couleur / Matériau</span>
+            <span id="insp-color-label" class="text-[10px] text-slate-500"></span>
+          </div>
+          <div id="insp-color-palette" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Actions -->
+        <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-200/80">
+          <button id="insp-lock-btn" type="button" class="py-1.5 px-1 rounded-xl bg-white/90 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold">🔒 Verrou</button>
+          <button id="insp-dup-btn" type="button" class="py-1.5 px-1 rounded-xl bg-white/90 hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold">⧉ Dupliq.</button>
+          <button id="insp-del-btn" type="button" class="py-1.5 px-1 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-semibold">🗑 Suppr.</button>
+        </div>
+      </div>
+    </aside>
+  </template>
+
+  <template id="tpl-editor-nano-modal">
+    <div id="nano-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3">
+      <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto custom-scroll shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🍌</span>
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Export pour Nano Banana</h2>
+              <p class="text-[11px] text-slate-500">Capture PNG haute résolution propre + prompt structuré auto-généré</p>
+            </div>
+          </div>
+          <button id="nano-close" type="button" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 text-lg font-bold">×</button>
+        </div>
+
+        <div class="p-5 space-y-4 text-xs text-slate-700">
+          <!-- Settings Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Mode de vue</label>
+              <select id="nano-mode" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium">
+                <option value="current">Vue caméra actuelle</option>
+                <option value="plan2d">Plan 2D Orthographique (dessus)</option>
+                <option value="iso">Vue Axonométrique d'ensemble</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Format / Résolution PNG</label>
+              <select id="nano-aspect" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium">
+                <option value="16:9">16:9 — Paysage HD (1920 × 1080)</option>
+                <option value="4:3">4:3 — Photo archi (1600 × 1200)</option>
+                <option value="1:1">1:1 — Carré (1440 × 1440)</option>
+                <option value="9:16">9:16 — Vertical (1080 × 1920)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Render Checkboxes -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="nano-full-walls" class="accent-slate-900" />
+              <span>Murs complets</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="nano-ceiling" class="accent-slate-900" />
+              <span>Plafond (2,5m)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="nano-clay" class="accent-slate-900" />
+              <span>Mode Clay (neutre)</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" id="nano-hide-labels" checked class="accent-slate-900" />
+              <span>Sans étiquettes</span>
+            </label>
+          </div>
+
+          <!-- Prompt Options -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Style visuel cible</label>
+              <select id="nano-style" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium">
+                <option value="photo">Photo d'architecture réaliste (lumière naturelle)</option>
+                <option value="scandi">Intérieur chaleureux contemporain / scandinave</option>
+                <option value="cutaway">Rendu d'architecte en coupe isométrique</option>
+                <option value="studio">Maquette studio minimaliste haute précision</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Langue du prompt</label>
+              <select id="nano-lang" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-medium">
+                <option value="fr">Français</option>
+                <option value="en">English (souvent plus précis)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Generated Prompt -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label class="text-[10.5px] font-bold text-slate-500 uppercase">Prompt généré (éditable avant copie)</label>
+              <button id="nano-regen-prompt" type="button" class="text-[11px] font-semibold text-amber-600 hover:text-amber-700">↻ Régénérer</button>
+            </div>
+            <textarea id="nano-prompt" rows="8" class="w-full p-3 rounded-xl border border-slate-200 bg-slate-50 font-mono text-[11px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+          </div>
+
+          <!-- Export Buttons -->
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+            <button id="nano-download-txt" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold transition">Télécharger .txt</button>
+            <button id="nano-copy-prompt" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold transition">Copier le prompt</button>
+            <button id="nano-download-png" type="button" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold shadow-sm transition">⬇ Télécharger PNG HD</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

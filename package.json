@@ -1,0 +1,27 @@
+{
+  "name": "plan-maison-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:readonly": "vite --mode readonly",
+    "build": "tsc --noEmit && vite build",
+    "build:readonly": "tsc --noEmit && vite build --mode readonly",
+    "preview": "vite preview --port 5173 --strictPort",
+    "test": "vitest run --maxWorkers=2",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/three": "^0.170.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
+  }
+}
