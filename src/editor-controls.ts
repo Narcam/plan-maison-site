@@ -26,6 +26,11 @@ export interface EditorCallbacks {
   onPlanLoaded?: (plan: PlanMaison) => void;
 }
 
+export interface ImportJSONResult {
+  kind: 'full' | 'legacy';
+  plan: PlanMaison;
+}
+
 export interface EditorControls {
   transformControls: TransformControls;
   selectItem: (id: string | null) => void;
@@ -43,7 +48,7 @@ export interface EditorControls {
   undo: () => boolean;
   redo: () => boolean;
   exportJSON: () => void;
-  importJSON: (jsonText: string) => PlanMaison;
+  importJSON: (jsonText: string) => ImportJSONResult;
   loadFromLocalStorage: () => PlanMaison | null;
   saveToLocalStorage: () => void;
 }
@@ -365,7 +370,7 @@ export function createEditorControls(
     URL.revokeObjectURL(url);
   }
 
-  function importJSON(jsonText: string): PlanMaison {
+  function importJSON(jsonText: string): ImportJSONResult {
     let raw: unknown;
     try {
       raw = JSON.parse(jsonText);
@@ -378,24 +383,30 @@ export function createEditorControls(
 
     let loadedPlan: PlanMaison;
     if (result.kind === 'full') {
-      sceneManager.loadPlan(result.plan, true);
       loadedPlan = result.plan;
-      callbacks.onPlanLoaded?.(loadedPlan);
-    } else {
-      const hasPlan = result.items.some((it) => it.layer === 'plan');
-      if (hasPlan) {
-        sceneManager.clearAndLoadItems(result.items);
+      if (callbacks.onPlanLoaded) {
+        callbacks.onPlanLoaded(loadedPlan);
       } else {
-        const currentPlanItems = sceneManager.serializeItems().filter((it) => it.layer === 'plan');
-        sceneManager.clearAndLoadItems([...currentPlanItems, ...result.items]);
+        selectItem(null);
+        sceneManager.loadPlan(loadedPlan, true);
+        saveToLocalStorage();
+        callbacks.onItemsCountChange?.(sceneManager.itemsMap.size);
       }
-      loadedPlan = sceneManager.getCurrentPlan();
+      return { kind: 'full', plan: loadedPlan };
     }
 
+    const hasPlan = result.items.some((it) => it.layer === 'plan');
+    if (hasPlan) {
+      sceneManager.clearAndLoadItems(result.items);
+    } else {
+      const currentPlanItems = sceneManager.serializeItems().filter((it) => it.layer === 'plan');
+      sceneManager.clearAndLoadItems([...currentPlanItems, ...result.items]);
+    }
+    loadedPlan = sceneManager.getCurrentPlan();
     selectItem(null);
     saveToLocalStorage();
     callbacks.onItemsCountChange?.(sceneManager.itemsMap.size);
-    return loadedPlan;
+    return { kind: 'legacy', plan: loadedPlan };
   }
 
   window.addEventListener('keydown', (e) => {

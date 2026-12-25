@@ -75,6 +75,16 @@ export function buildHouseStructure(
     fullOnly: fullOnlyGroup,
   };
 
+  // Tracks per-rebuild materials (ground, grid) so shared MAT.* instances are never disposed
+  const ownedMaterials = new Set<THREE.Material>();
+
+  function disposeOwnedMaterials(): void {
+    for (const mat of ownedMaterials) {
+      mat.dispose();
+    }
+    ownedMaterials.clear();
+  }
+
   function rebuild(data: PlanStructure): void {
     clearGroup(staticFloorsGroup);
     clearGroup(fullOnlyGroup);
@@ -82,11 +92,14 @@ export function buildHouseStructure(
     clearGroup(ceilingGroup);
     clearGroup(terraceGardenGroup);
     clearGroup(grid50Group);
+    disposeOwnedMaterials();
 
     // Outer ground plane
+    const groundMat = new THREE.MeshStandardMaterial({ color: data.ground.color, roughness: 1 });
+    ownedMaterials.add(groundMat);
     const outerGround = new THREE.Mesh(
       new THREE.PlaneGeometry(data.ground.size, data.ground.size),
-      new THREE.MeshStandardMaterial({ color: data.ground.color, roughness: 1 })
+      groundMat
     );
     outerGround.rotation.x = -Math.PI / 2;
     outerGround.position.set(data.ground.centerX, data.ground.y, data.ground.centerZ);
@@ -140,12 +153,9 @@ export function buildHouseStructure(
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    grid50Group.add(
-      new THREE.LineSegments(
-        geo,
-        new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.34 })
-      )
-    );
+    const gridMat = new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.34 });
+    ownedMaterials.add(gridMat);
+    grid50Group.add(new THREE.LineSegments(geo, gridMat));
   }
 
   fullOnlyGroup.visible = false;

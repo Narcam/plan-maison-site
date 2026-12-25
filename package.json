@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:readonly": "vite --mode readonly",
     "build": "tsc --noEmit && vite build",
+    "build:readonly": "tsc --noEmit && vite build --mode readonly",
     "preview": "vite preview --port 5173 --strictPort",
     "test": "vitest run --maxWorkers=2",
     "typecheck": "tsc --noEmit"

@@ -350,3 +350,13 @@ export function getColorLabel(key: string): string {
   if (entry) return entry.label;
   return EXTRA_COLOR_LABELS[key] ?? (key || 'Standard');
 }
+
+export function getColorHex(key: string): string {
+  const entry = COLOR_PALETTE.find((c) => c.key === key);
+  if (entry) return entry.hex;
+  const mat = MAT_RECORD[key];
+  if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
+    return `#${mat.color.getHexString()}`;
+  }
+  return '#c49a6c';
+}

@@ -64,6 +64,7 @@ export interface SceneManager {
   setClayMode: (enable: boolean) => void;
   goToPreset: (presetId: string) => void;
   setEyeLevelMode: (enabled: boolean) => void;
+  recenterCamera: () => void;
   getViewportCenterPoint: () => { x: number; y: number; z: number; zone: string; isRear: boolean };
   getVisibleItemsInFrustum: (viewMode?: string) => VisibleFrustumItem[];
   getState: () => SceneStateSnapshot;
@@ -111,11 +112,17 @@ function applyClayToMeshTree(root: THREE.Object3D, enable: boolean): void {
   });
 }
 
+export interface SceneManagerOptions {
+  readOnly?: boolean;
+}
+
 export function createSceneManager(
   container: HTMLElement,
   labelsLayer: HTMLElement,
-  initialPlan: PlanMaison
+  initialPlan: PlanMaison,
+  options: SceneManagerOptions = {}
 ): SceneManager {
+  const isReadOnly = options.readOnly === true;
   let activePlan: PlanMaison = structuredClone(initialPlan);
   let activeRooms: PlanRoom[] = activePlan.rooms;
   let activePresets: CameraPreset[] = activePlan.cameraPresets;
@@ -153,6 +160,36 @@ export function createSceneManager(
     MIDDLE: THREE.MOUSE.PAN,
     RIGHT: THREE.MOUSE.PAN,
   };
+  controls.touches = {
+    ONE: THREE.TOUCH.ROTATE,
+    TWO: THREE.TOUCH.DOLLY_PAN,
+  };
+
+  function applyNavigationMode(is2D: boolean): void {
+    if (is2D) {
+      controls.enableRotate = false;
+      controls.touches = {
+        ONE: THREE.TOUCH.PAN,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
+      controls.mouseButtons = {
+        LEFT: THREE.MOUSE.PAN,
+        MIDDLE: THREE.MOUSE.PAN,
+        RIGHT: THREE.MOUSE.PAN,
+      };
+    } else {
+      controls.enableRotate = true;
+      controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
+      controls.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.PAN,
+        RIGHT: THREE.MOUSE.PAN,
+      };
+    }
+  }
 
   // Lighting
   const hemiLight = new THREE.HemisphereLight(0xf6faff, 0x9aa68f, 0.9);
@@ -363,9 +400,14 @@ export function createSceneManager(
     orthoCamera.lookAt(centerX, 0, centerZ);
 
     if (resetCamera && activePresets.length > 0) {
+      if (eyeLevelMode) {
+        setEyeLevelMode(false);
+      }
       const initial = activePresets.find((p) => p.id === 'global') ?? activePresets[0];
+      applyNavigationMode(initial.id === 'top2d');
       applyCameraPresetImmediate(initial);
     }
+    updateLabels();
   }
 
   function getCurrentPlan(): PlanMaison {
@@ -472,6 +514,7 @@ export function createSceneManager(
     const p = activePresets.find((preset) => preset.id === presetId);
     if (!p) return;
     if (eyeLevelMode) setEyeLevelMode(false);
+    applyNavigationMode(presetId === 'top2d');
     camAnim = {
       startPos: camera.position.clone(),
       endPos: new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]),
@@ -479,6 +522,12 @@ export function createSceneManager(
       endTarget: new THREE.Vector3(p.target[0], p.target[1], p.target[2]),
       t: 0,
     };
+  }
+
+  function recenterCamera(): void {
+    if (activePresets.length === 0) return;
+    const targetPreset = activePresets.find((p) => p.id === 'global') ?? activePresets[0];
+    goToPreset(targetPreset.id);
   }
 
   function setEyeLevelMode(enabled: boolean): void {
@@ -501,16 +550,18 @@ export function createSceneManager(
     }
   }
 
-  // Keyboard walk in Eye-Level mode (ZQSD / WASD / Arrow keys)
+  // Keyboard walk in Eye-Level mode (ZQSD / WASD / Arrow keys) — disabled in read-only viewer
   const pressedKeys = new Set<string>();
-  window.addEventListener('keydown', (e) => {
-    const tag = (document.activeElement?.tagName ?? '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-    pressedKeys.add(e.key.toLowerCase());
-  });
-  window.addEventListener('keyup', (e) => {
-    pressedKeys.delete(e.key.toLowerCase());
-  });
+  if (!isReadOnly) {
+    window.addEventListener('keydown', (e) => {
+      const tag = (document.activeElement?.tagName ?? '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      pressedKeys.add(e.key.toLowerCase());
+    });
+    window.addEventListener('keyup', (e) => {
+      pressedKeys.delete(e.key.toLowerCase());
+    });
+  }
 
   const walkForward = new THREE.Vector3();
   const walkRight = new THREE.Vector3();
@@ -664,6 +715,7 @@ export function createSceneManager(
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
@@ -723,6 +775,7 @@ export function createSceneManager(
     setClayMode,
     goToPreset,
     setEyeLevelMode,
+    recenterCamera,
     getViewportCenterPoint,
     getVisibleItemsInFrustum,
     getState: () => ({
