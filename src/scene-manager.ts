@@ -61,6 +61,7 @@ export interface SceneManager {
   setGridVisible: (visible: boolean) => void;
   setLabelsVisible: (visible: boolean) => void;
   setItemLabelsVisible: (visible: boolean) => void;
+  setKeyboardWalkEnabled: (enabled: boolean) => void;
   setClayMode: (enable: boolean) => void;
   goToPreset: (presetId: string) => void;
   setEyeLevelMode: (enabled: boolean) => void;
@@ -131,7 +132,7 @@ export function createSceneManager(
   scene.background = new THREE.Color(0xdce8f2);
   scene.fog = new THREE.Fog(0xdce8f2, 42, 95);
 
-  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 160);
+  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.3, 180);
   const orthoCamera = new THREE.OrthographicCamera(-12, 12, 12, -12, 0.1, 100);
   orthoCamera.up.set(0, 0, -1);
 
@@ -234,14 +235,19 @@ export function createSceneManager(
   scene.add(selectionHelper);
 
   let selectedId: string | null = null;
-  let showLabels = true;
+  let showLabels = false;
   let showItemLabels = false;
+  let keyboardWalkEnabled = !isReadOnly;
   let isFullWalls = false;
   let showRear = true;
   let showCeiling = false;
   let clayMode = false;
   let eyeLevelMode = false;
   let camAnim: CameraAnimation | null = null;
+
+  function syncLabelsLayerDisplay(): void {
+    labelsLayer.style.display = showLabels || showItemLabels || Boolean(selectedId) ? 'block' : 'none';
+  }
 
   function rebuildRoomLabels(rooms: PlanRoom[]): void {
     for (const ref of roomLabelEls) {
@@ -252,6 +258,7 @@ export function createSceneManager(
       const el = document.createElement('div');
       el.className = 'label-badge label-room';
       el.textContent = r.label;
+      el.style.opacity = '0';
       labelsLayer.appendChild(el);
       roomLabelEls.push({
         el,
@@ -291,6 +298,7 @@ export function createSceneManager(
     const labelEl = document.createElement('div');
     labelEl.className = 'label-badge label-item';
     labelEl.textContent = copy.name;
+    labelEl.style.opacity = '0';
     labelsLayer.appendChild(labelEl);
 
     itemsMap.set(copy.id, { data: copy, group, labelEl });
@@ -407,6 +415,7 @@ export function createSceneManager(
       applyNavigationMode(initial.id === 'top2d');
       applyCameraPresetImmediate(initial);
     }
+    syncLabelsLayerDisplay();
     updateLabels();
   }
 
@@ -436,6 +445,8 @@ export function createSceneManager(
     } else {
       selectionHelper.visible = false;
     }
+    syncLabelsLayerDisplay();
+    updateLabels();
   }
 
   function refreshSelectionBox(): void {
@@ -490,12 +501,21 @@ export function createSceneManager(
 
   function setLabelsVisible(visible: boolean): void {
     showLabels = visible;
-    labelsLayer.style.display = visible || showItemLabels ? 'block' : 'none';
+    syncLabelsLayerDisplay();
+    updateLabels();
   }
 
   function setItemLabelsVisible(visible: boolean): void {
     showItemLabels = visible;
-    labelsLayer.style.display = showLabels || visible ? 'block' : 'none';
+    syncLabelsLayerDisplay();
+    updateLabels();
+  }
+
+  function setKeyboardWalkEnabled(enabled: boolean): void {
+    keyboardWalkEnabled = enabled;
+    if (!enabled) {
+      pressedKeys.clear();
+    }
   }
 
   function setClayMode(enable: boolean): void {
@@ -550,23 +570,22 @@ export function createSceneManager(
     }
   }
 
-  // Keyboard walk in Eye-Level mode (ZQSD / WASD / Arrow keys) — disabled in read-only viewer
+  // Keyboard walk in Eye-Level mode (ZQSD / WASD / Arrow keys) — dynamically gated
   const pressedKeys = new Set<string>();
-  if (!isReadOnly) {
-    window.addEventListener('keydown', (e) => {
-      const tag = (document.activeElement?.tagName ?? '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-      pressedKeys.add(e.key.toLowerCase());
-    });
-    window.addEventListener('keyup', (e) => {
-      pressedKeys.delete(e.key.toLowerCase());
-    });
-  }
+  window.addEventListener('keydown', (e) => {
+    if (!keyboardWalkEnabled) return;
+    const tag = (document.activeElement?.tagName ?? '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    pressedKeys.add(e.key.toLowerCase());
+  });
+  window.addEventListener('keyup', (e) => {
+    pressedKeys.delete(e.key.toLowerCase());
+  });
 
   const walkForward = new THREE.Vector3();
   const walkRight = new THREE.Vector3();
   function updateEyeLevelWalk(): void {
-    if (!eyeLevelMode || pressedKeys.size === 0) return;
+    if (!keyboardWalkEnabled || !eyeLevelMode || pressedKeys.size === 0) return;
     const speed = 0.065;
     camera.getWorldDirection(walkForward);
     walkForward.y = 0;
@@ -772,6 +791,7 @@ export function createSceneManager(
     setGridVisible,
     setLabelsVisible,
     setItemLabelsVisible,
+    setKeyboardWalkEnabled,
     setClayMode,
     goToPreset,
     setEyeLevelMode,

@@ -59,7 +59,7 @@
         ⚙ <span class="hidden sm:inline">Affichage</span>
       </button>
 
-      <!-- Google Drive Read-Only Controls -->
+      <!-- Google Drive Controls -->
       <div id="drive-controls" class="flex items-center gap-1 border-l border-slate-300/70 pl-1.5 ml-0.5 shrink-0">
         <span id="drive-status-badge" class="hidden md:inline-flex items-center px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-100 text-slate-600 whitespace-nowrap">Démo locale</span>
         <button id="btn-drive-connect" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-white transition whitespace-nowrap shrink-0">
@@ -67,6 +67,12 @@
         </button>
         <button id="btn-drive-refresh" type="button" title="Actualiser plan_maison.json depuis Google Drive" class="hidden px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition whitespace-nowrap shrink-0">
           ↻ <span class="hidden sm:inline">Actualiser</span>
+        </button>
+        <button id="btn-drive-save" type="button" title="Enregistrer les modifications sur Google Drive" class="hidden px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white transition whitespace-nowrap shrink-0">
+          💾 <span class="hidden sm:inline">Enregistrer Drive</span>
+        </button>
+        <button id="btn-toggle-readonly-preview" type="button" title="Basculer entre Édition et Aperçu Lecture seule" class="hidden px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-white/90 hover:bg-slate-100 text-slate-700 border border-slate-200/80 transition whitespace-nowrap shrink-0">
+          👁 <span class="hidden sm:inline">Aperçu Lecture seule</span>
         </button>
       </div>
 
@@ -105,7 +111,7 @@
           </label>
           <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
             <span>Étiquettes des pièces</span>
-            <input type="checkbox" id="toggle-labels" checked class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
+            <input type="checkbox" id="toggle-labels" class="w-4 h-4 accent-slate-900 rounded cursor-pointer" />
           </label>
           <label class="flex items-center justify-between cursor-pointer min-h-[28px]">
             <span>Étiquettes des meubles</span>

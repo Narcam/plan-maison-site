@@ -94,29 +94,54 @@ export function buildHouseStructure(
     clearGroup(grid50Group);
     disposeOwnedMaterials();
 
-    // Outer ground plane
-    const groundMat = new THREE.MeshStandardMaterial({ color: data.ground.color, roughness: 1 });
+    // Outer ground plane (offset slightly below foundations to avoid Z-fighting)
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: data.ground.color,
+      roughness: 1,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+    });
     ownedMaterials.add(groundMat);
     const outerGround = new THREE.Mesh(
       new THREE.PlaneGeometry(data.ground.size, data.ground.size),
       groundMat
     );
     outerGround.rotation.x = -Math.PI / 2;
-    outerGround.position.set(data.ground.centerX, data.ground.y, data.ground.centerZ);
+    outerGround.position.set(data.ground.centerX, data.ground.y - 0.015, data.ground.centerZ);
     outerGround.receiveShadow = true;
     staticFloorsGroup.add(outerGround);
 
-    // Slabs grouped by visibility layer
+    // Slabs grouped by visibility layer (slight horizontal inset prevents coplanar Z-fighting with outer walls)
+    const SLAB_INSET = 0.008;
     for (const slab of data.slabs) {
       const targetGroup = groupMap[slab.group];
       const mat = getMaterial(slab.material);
+      let x1 = slab.x1;
+      let x2 = slab.x2;
+      let z1 = slab.z1;
+      let z2 = slab.z2;
+      if (slab.group === 'static' || slab.group === 'rear' || slab.group === 'terrace') {
+        const minX = Math.min(x1, x2);
+        const maxX = Math.max(x1, x2);
+        const minZ = Math.min(z1, z2);
+        const maxZ = Math.max(z1, z2);
+        if (maxX - minX > SLAB_INSET * 4) {
+          x1 = minX + SLAB_INSET;
+          x2 = maxX - SLAB_INSET;
+        }
+        if (maxZ - minZ > SLAB_INSET * 4) {
+          z1 = minZ + SLAB_INSET;
+          z2 = maxZ - SLAB_INSET;
+        }
+      }
       const mesh = makeBoxBounds(
-        slab.x1,
-        slab.x2,
+        x1,
+        x2,
         slab.y1,
         slab.y2,
-        slab.z1,
-        slab.z2,
+        z1,
+        z2,
         mat,
         slab.rotX ?? 0
       );

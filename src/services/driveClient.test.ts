@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   DRIVE_READONLY_SCOPE,
+  DRIVE_WRITE_SCOPE,
   DriveClientError,
   createSafeFetch,
   extractDriveFolderId,
   fetchPlanFromDrive,
+  resolveDriveScope,
+  savePlanToDrive,
   type FetchLike,
 } from './driveClient.ts';
 import { createDemoPlan } from '../data/demoPlan.ts';
@@ -15,9 +18,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('driveClient ([ARCH-06] & drive.readonly)', () => {
-  it('utilise exclusivement le scope drive.readonly', () => {
+describe('driveClient ([ARCH-06], drive.readonly & drive edition)', () => {
+  it('résout dynamiquement le scope drive.readonly (mobile) vs drive (desktop)', () => {
     expect(DRIVE_READONLY_SCOPE).toBe('https://www.googleapis.com/auth/drive.readonly');
+    expect(DRIVE_WRITE_SCOPE).toBe('https://www.googleapis.com/auth/drive');
+    expect(resolveDriveScope(false)).toBe(DRIVE_READONLY_SCOPE);
+    expect(resolveDriveScope(true)).toBe(DRIVE_WRITE_SCOPE);
   });
 
   it('encapsule fetch pour garantir this === globalThis et éviter Illegal invocation', async () => {
@@ -115,7 +121,7 @@ describe('driveClient ([ARCH-06] & drive.readonly)', () => {
     ).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
   });
 
-  it('charge et valide un plan_maison.json conforme via Zod (GET uniquement)', async () => {
+  it('charge et valide un plan_maison.json conforme via Zod (GET uniquement) et expose canEdit', async () => {
     const demoPlan = createDemoPlan();
     const methods: string[] = [];
     const urls: string[] = [];
@@ -136,6 +142,7 @@ describe('driveClient ([ARCH-06] & drive.readonly)', () => {
                 id: 'file_plan_12345',
                 name: 'plan_maison.json',
                 modifiedTime: '2026-12-25T10:30:00.000Z',
+                capabilities: { canEdit: true },
               },
             ],
           }),
@@ -155,12 +162,148 @@ describe('driveClient ([ARCH-06] & drive.readonly)', () => {
     });
 
     expect(methods).toEqual(['GET', 'GET']);
-    expect(urls[0]).toContain(encodeURIComponent("trashed = false"));
+    expect(urls[0]).toContain(encodeURIComponent('trashed = false'));
+    expect(urls[0]).toContain('capabilities(canEdit)');
     expect(urls[1]).toContain('alt=media');
     expect(result.fileId).toBe('file_plan_12345');
+    expect(result.canEdit).toBe(true);
     expect(result.modifiedTime).toBe('2026-12-25T10:30:00.000Z');
     expect(result.plan.schemaVersion).toBe(1);
     expect(result.plan.items.length).toBe(demoPlan.items.length);
+
+    // canEdit false when capabilities.canEdit is false or missing
+    const makeListOnlyFetch = (capabilities?: { canEdit?: boolean }): FetchLike => async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/files?q=')) {
+        return new Response(
+          JSON.stringify({
+            files: [
+              {
+                id: 'file_ro_1',
+                name: 'plan_maison.json',
+                ...(capabilities ? { capabilities } : {}),
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify(demoPlan), { status: 200 });
+    };
+
+    const roExplicit = await fetchPlanFromDrive({
+      accessToken: 'tok-ro',
+      folderId: VALID_FOLDER_ID,
+      fetchImpl: makeListOnlyFetch({ canEdit: false }),
+    });
+    expect(roExplicit.canEdit).toBe(false);
+
+    const roMissing = await fetchPlanFromDrive({
+      accessToken: 'tok-ro',
+      folderId: VALID_FOLDER_ID,
+      fetchImpl: makeListOnlyFetch(undefined),
+    });
+    expect(roMissing.canEdit).toBe(false);
+  });
+
+  it('savePlanToDrive envoie un PATCH via safeFetch avec validation Zod préalable', async () => {
+    const demoPlan = createDemoPlan();
+    let capturedUrl = '';
+    let capturedMethod = '';
+    let capturedBody = '';
+    let capturedThis: unknown;
+    let capturedHeaders: HeadersInit | undefined;
+
+    const mockFetch: FetchLike = async function (this: unknown, input, init) {
+      capturedThis = this;
+      if (this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      capturedUrl = typeof input === 'string' ? input : input.toString();
+      capturedMethod = init?.method ?? '';
+      capturedHeaders = init?.headers;
+      capturedBody = typeof init?.body === 'string' ? init.body : '';
+      return new Response(
+        JSON.stringify({
+          id: 'file_plan_12345',
+          modifiedTime: '2026-12-25T21:45:00.000Z',
+        }),
+        { status: 200 }
+      );
+    };
+
+    const res = await savePlanToDrive('file_plan_12345', demoPlan, {
+      accessToken: 'tok-write',
+      canEdit: true,
+      fetchImpl: mockFetch,
+    });
+
+    expect(capturedThis).toBe(globalThis);
+    expect(capturedMethod).toBe('PATCH');
+    expect(capturedUrl).toBe(
+      'https://www.googleapis.com/upload/drive/v3/files/file_plan_12345?uploadType=media'
+    );
+    expect(capturedHeaders).toMatchObject({
+      Authorization: 'Bearer tok-write',
+      'Content-Type': 'application/json; charset=UTF-8',
+    });
+    expect(JSON.parse(capturedBody)).toMatchObject({ schemaVersion: 1 });
+    expect(res.fileId).toBe('file_plan_12345');
+    expect(res.modifiedTime).toBe('2026-12-25T21:45:00.000Z');
+  });
+
+  it('savePlanToDrive refuse toute écriture si !canEdit ou plan invalide (zéro appel réseau)', async () => {
+    const demoPlan = createDemoPlan();
+    const fetchSpy = vi.fn<FetchLike>(async () => new Response('{}', { status: 200 }));
+
+    await expect(
+      savePlanToDrive('file_plan_12345', demoPlan, {
+        accessToken: 'tok-ro',
+        canEdit: false,
+        fetchImpl: fetchSpy,
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const invalidPlan = {
+      ...demoPlan,
+      items: demoPlan.items.map((it, idx) => (idx === 0 ? { ...it, h: 0 } : it)),
+    };
+    await expect(
+      savePlanToDrive('file_plan_12345', invalidPlan, {
+        accessToken: 'tok-write',
+        canEdit: true,
+        fetchImpl: fetchSpy,
+      })
+    ).rejects.toMatchObject({ code: 'INVALID_PLAN' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('savePlanToDrive gère les erreurs HTTP 401, 403 et 404', async () => {
+    const demoPlan = createDemoPlan();
+    await expect(
+      savePlanToDrive('file_plan_12345', demoPlan, {
+        accessToken: 'tok-expired',
+        canEdit: true,
+        fetchImpl: async () => new Response('Unauthorized', { status: 401 }),
+      })
+    ).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+
+    await expect(
+      savePlanToDrive('file_plan_12345', demoPlan, {
+        accessToken: 'tok-forbidden',
+        canEdit: true,
+        fetchImpl: async () => new Response('Forbidden', { status: 403 }),
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
+
+    await expect(
+      savePlanToDrive('file_plan_12345', demoPlan, {
+        accessToken: 'tok-missing',
+        canEdit: true,
+        fetchImpl: async () => new Response('Not Found', { status: 404 }),
+      })
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
   });
 
   it('rejette un payload plan_maison.json invalide (schemaVersion ou dimension)', async () => {

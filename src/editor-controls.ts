@@ -41,6 +41,7 @@ export interface EditorControls {
   setAllowMoveY: (allow: boolean) => void;
   setSnap: (val: string) => void;
   setGizmoVisible: (visible: boolean) => void;
+  setEnabled: (enabled: boolean) => void;
   addNewItem: (data: Omit<PlanItem, 'id'>) => PlanItem;
   duplicateSelected: () => PlanItem | null;
   deleteSelected: () => boolean;
@@ -51,6 +52,7 @@ export interface EditorControls {
   importJSON: (jsonText: string) => ImportJSONResult;
   loadFromLocalStorage: () => PlanMaison | null;
   saveToLocalStorage: () => void;
+  dispose: () => void;
 }
 
 export function createEditorControls(
@@ -75,6 +77,7 @@ export function createEditorControls(
   let currentMode: 'translate' | 'rotate' = 'translate';
   let allowMoveY = false;
   let snapValue = 0.05;
+  let isEnabled = true;
   let isDraggingGizmo = false;
   let pointerDownPos = { x: 0, y: 0 };
   let justFinishedDrag = false;
@@ -179,12 +182,23 @@ export function createEditorControls(
   }
 
   function setGizmoVisible(visible: boolean): void {
-    transformControls.enabled = visible;
-    transformControls.getHelper().visible = visible;
+    transformControls.enabled = visible && isEnabled;
+    transformControls.getHelper().visible = visible && isEnabled;
     if (!visible) {
       sceneManager.selectionHelper.visible = false;
-    } else if (selectedId) {
+    } else if (selectedId && isEnabled) {
       sceneManager.setSelectedVisual(selectedId);
+    }
+  }
+
+  function setEnabled(enabled: boolean): void {
+    isEnabled = enabled;
+    if (!enabled) {
+      selectItem(null);
+      setGizmoVisible(false);
+    } else {
+      transformControls.enabled = true;
+      transformControls.getHelper().visible = true;
     }
   }
 
@@ -228,12 +242,13 @@ export function createEditorControls(
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const groundHit = new THREE.Vector3();
 
-  renderer.domElement.addEventListener('pointerdown', (e) => {
+  function handlePointerDown(e: PointerEvent): void {
+    if (!isEnabled) return;
     pointerDownPos = { x: e.clientX, y: e.clientY };
-  });
+  }
 
-  renderer.domElement.addEventListener('pointermove', (e) => {
-    if (!callbacks.onCursorMove) return;
+  function handlePointerMove(e: PointerEvent): void {
+    if (!isEnabled || !callbacks.onCursorMove) return;
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -241,10 +256,10 @@ export function createEditorControls(
     if (raycaster.ray.intersectPlane(groundPlane, groundHit)) {
       callbacks.onCursorMove(groundHit.x, groundHit.z);
     }
-  });
+  }
 
-  renderer.domElement.addEventListener('pointerup', (e) => {
-    if (e.button !== 0 || isDraggingGizmo || justFinishedDrag) return;
+  function handlePointerUp(e: PointerEvent): void {
+    if (!isEnabled || e.button !== 0 || isDraggingGizmo || justFinishedDrag) return;
     const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
     if (moved > 6) return;
 
@@ -260,7 +275,11 @@ export function createEditorControls(
     } else {
       selectItem(null);
     }
-  });
+  }
+
+  renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+  renderer.domElement.addEventListener('pointermove', handlePointerMove);
+  renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
   function generateId(): string {
     return `item_${Date.now()}_${seqCounter++}`;
@@ -409,7 +428,8 @@ export function createEditorControls(
     return { kind: 'legacy', plan: loadedPlan };
   }
 
-  window.addEventListener('keydown', (e) => {
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (!isEnabled) return;
     const tag = (document.activeElement?.tagName ?? '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -435,7 +455,21 @@ export function createEditorControls(
     } else if (e.key === 'Escape') {
       selectItem(null);
     }
-  });
+  }
+
+  window.addEventListener('keydown', handleKeyDown);
+
+  function dispose(): void {
+    isEnabled = false;
+    selectItem(null);
+    transformControls.detach();
+    scene.remove(transformControls.getHelper());
+    transformControls.dispose();
+    renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+    renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+    window.removeEventListener('keydown', handleKeyDown);
+  }
 
   return {
     transformControls,
@@ -447,6 +481,7 @@ export function createEditorControls(
     setAllowMoveY,
     setSnap,
     setGizmoVisible,
+    setEnabled,
     addNewItem,
     duplicateSelected,
     deleteSelected,
@@ -457,5 +492,6 @@ export function createEditorControls(
     importJSON,
     loadFromLocalStorage,
     saveToLocalStorage,
+    dispose,
   };
 }
