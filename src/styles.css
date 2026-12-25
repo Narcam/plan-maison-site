@@ -220,6 +220,18 @@ canvas {
   box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.12);
 }
 
+.num-input:disabled,
+input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: rgba(241, 245, 249, 0.8);
+}
+
+#inspector-panel button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .color-swatch {
   width: 22px;
   height: 22px;

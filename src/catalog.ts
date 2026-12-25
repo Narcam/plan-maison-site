@@ -19,6 +19,7 @@ export interface CatalogItemDef {
   category: string;
   layer?: 'plan' | 'furniture';
   defaultY?: number;
+  defaultSillH?: number;
   respectsWallCut?: boolean;
   defaultDims: { w: number; h: number; d: number };
   defaultColor: string;
@@ -168,7 +169,7 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     defaultDims: { w: 0.80, h: 0.85, d: 0.48 },
     defaultColor: 'lightOak',
     desc: 'Meuble sous-vasque avec tiroirs, plan céramique blanc et miroir.',
-    buildMesh(w, h, d, primaryMat, MAT) {
+    buildMesh(w, h, d, primaryMat, MAT, data) {
       const g = new THREE.Group();
       const legH = 0.16;
       const topH = 0.05;
@@ -182,9 +183,11 @@ export const CATALOG: Record<string, CatalogItemDef> = {
       g.add(box(-Math.min(0.26, w * 0.34), Math.min(0.26, w * 0.34), h, h + 0.08, -d * 0.28, d * 0.26, MAT.ceramicWhite));
       g.add(box(-0.02, 0.02, h, h + 0.16, -d / 2 + 0.05, -d / 2 + 0.09, MAT.chrome));
       g.add(box(-0.015, 0.015, h + 0.14, h + 0.17, -d / 2 + 0.08, -d / 2 + 0.20, MAT.chrome));
-      // Wall mirror above
-      g.add(box(-w * 0.45, w * 0.45, h + 0.28, h + 0.98, -d / 2, -d / 2 + 0.025, MAT.blackMetal));
-      g.add(box(-w * 0.42, w * 0.42, h + 0.31, h + 0.95, -d / 2 + 0.025, -d / 2 + 0.032, MAT.glass));
+      // Wall mirror above (can be disabled via hasMirror: false when paired with a mirror cabinet)
+      if (data?.hasMirror !== false) {
+        g.add(box(-w * 0.45, w * 0.45, h + 0.28, h + 0.98, -d / 2, -d / 2 + 0.025, MAT.blackMetal));
+        g.add(box(-w * 0.42, w * 0.42, h + 0.31, h + 0.95, -d / 2 + 0.025, -d / 2 + 0.032, MAT.glass));
+      }
       return g;
     }
   },
@@ -531,7 +534,9 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     buildMesh(w, h, d, primaryMat) {
       const g = new THREE.Group();
       const r = Math.min(w, d) / 2;
-      g.add(cyl(r, r, h, 28, 0, h / 2, 0, primaryMat));
+      const thickness = Math.max(0.012, h);
+      const yOffset = 0.006;
+      g.add(cyl(r, r, thickness, 28, 0, yOffset + thickness / 2, 0, primaryMat));
       return g;
     }
   },
@@ -881,7 +886,9 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     desc: 'Tapis de sol fin rectangulaire.',
     buildMesh(w, h, d, primaryMat) {
       const g = new THREE.Group();
-      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      const thickness = Math.max(0.012, h);
+      const yOffset = 0.006;
+      g.add(box(-w / 2, w / 2, yOffset, yOffset + thickness, -d / 2, d / 2, primaryMat));
       return g;
     }
   },
@@ -1445,6 +1452,58 @@ export const CATALOG: Record<string, CatalogItemDef> = {
       }
       if (isFullWalls && h < 2.50) {
         g.add(box(-w / 2, w / 2, h, 2.50, -d / 2, d / 2, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  fenetre_volets: {
+    type: 'fenetre_volets',
+    name: 'Fenêtre avec volets',
+    category: 'archi',
+    layer: 'plan',
+    respectsWallCut: true,
+    defaultDims: { w: 1.20, h: 2.50, d: 0.26 },
+    defaultColor: 'wallExt',
+    defaultSillH: 1.0,
+    desc: 'Fenêtre blanche avec allège, linteau automatique et 2 volets battants bois ouverts en façade.',
+    buildMesh(w, h, d, primaryMat, MAT, data, isFullWalls) {
+      const g = new THREE.Group();
+      const wallTop = isFullWalls ? h : Math.min(1.30, h);
+      const sillH = data && data.sillH !== undefined ? data.sillH : 1.0;
+      const yMin = data && data.baseY !== undefined ? data.baseY : -0.5;
+      const lintelH = h > sillH + 0.50 ? Math.min(0.35, h * 0.14) : 0;
+      const openTop = h - lintelH;
+      const winTop = Math.min(openTop, wallTop);
+
+      // Allège pleine (suit primaryMat)
+      g.add(box(-w / 2, w / 2, yMin, Math.min(sillH, wallTop), -d / 2, d / 2, primaryMat));
+
+      if (winTop > sillH) {
+        // Appui et cadre blanc
+        g.add(box(-w / 2, w / 2, sillH, sillH + 0.05, -d * 0.34, d * 0.34, MAT.whiteFrame));
+        g.add(box(-w / 2, -w / 2 + 0.05, sillH + 0.05, winTop, -d * 0.22, d * 0.22, MAT.whiteFrame));
+        g.add(box(w / 2 - 0.05, w / 2, sillH + 0.05, winTop, -d * 0.22, d * 0.22, MAT.whiteFrame));
+        g.add(box(-0.025, 0.025, sillH + 0.05, winTop, -d * 0.18, d * 0.18, MAT.whiteFrame));
+        if (isFullWalls && winTop >= openTop) {
+          g.add(box(-w / 2, w / 2, openTop - 0.05, openTop, -d * 0.22, d * 0.22, MAT.whiteFrame));
+        }
+
+        // Vitrage
+        const glassTop = isFullWalls && winTop >= openTop ? openTop - 0.05 : winTop;
+        if (glassTop > sillH + 0.05) {
+          g.add(box(-w / 2 + 0.05, w / 2 - 0.05, sillH + 0.05, glassTop, -0.025, 0.025, MAT.glass));
+        }
+
+        // 2 volets battants bois ouverts plaqués sur la face extérieure (+Z) avec décalage anti-Z-fighting
+        const sw = Math.min(0.60, w * 0.48);
+        g.add(box(-w / 2 - sw - 0.02, -w / 2 - 0.02, sillH, winTop, d / 2 + 0.015, d / 2 + 0.055, MAT.shutterWood));
+        g.add(box(w / 2 + 0.02, w / 2 + sw + 0.02, sillH, winTop, d / 2 + 0.015, d / 2 + 0.055, MAT.shutterWood));
+      }
+
+      // Linteau automatique en mode Complets
+      if (isFullWalls && openTop < wallTop) {
+        g.add(box(-w / 2, w / 2, openTop, wallTop, -d / 2, d / 2, primaryMat));
       }
       return g;
     }
