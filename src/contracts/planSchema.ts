@@ -27,6 +27,7 @@ export const PlanItemSchema = z.object({
   sillH: z.number().finite().nonnegative().optional(),
   hasBars: z.boolean().optional(),
   hasShutters: z.boolean().optional(),
+  hasMirror: z.boolean().optional(),
   baseY: z.number().finite().optional(),
 });
 

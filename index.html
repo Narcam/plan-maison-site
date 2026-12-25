@@ -339,9 +339,10 @@
         <!-- Transform Mode -->
         <div class="space-y-1.5">
           <span class="text-[10px] font-bold text-slate-500 uppercase">Outil 3D</span>
-          <div class="grid grid-cols-2 gap-1 bg-slate-200/70 p-0.5 rounded-xl">
-            <button id="tool-translate" type="button" class="py-1.5 rounded-lg text-[11px] font-semibold bg-white text-slate-900 shadow-sm">✥ Déplacer (G)</button>
-            <button id="tool-rotate" type="button" class="py-1.5 rounded-lg text-[11px] font-medium text-slate-600 hover:text-slate-900">↻ Tourner (R)</button>
+          <div class="grid grid-cols-3 gap-1 bg-slate-200/70 p-0.5 rounded-xl">
+            <button id="tool-translate" type="button" title="Déplacer (G)" class="py-1.5 px-1 rounded-lg text-[10.5px] font-semibold bg-white text-slate-900 shadow-sm whitespace-nowrap">✥ Dépl. (G)</button>
+            <button id="tool-rotate" type="button" title="Tourner (R)" class="py-1.5 px-1 rounded-lg text-[10.5px] font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap">↻ Tourn. (R)</button>
+            <button id="tool-resize" type="button" title="Redimensionner par poignées (S) — Alt pour 1 cm" class="py-1.5 px-1 rounded-lg text-[10.5px] font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap">⇔ Redim. (S)</button>
           </div>
           <label class="flex items-center gap-2 text-[11px] cursor-pointer pt-0.5">
             <input type="checkbox" id="toggle-move-y" class="w-3.5 h-3.5 accent-slate-900" />
