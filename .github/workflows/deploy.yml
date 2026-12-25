@@ -1,4 +1,4 @@
-name: Deploy Read-Only Viewer to GitHub Pages
+name: Deploy Plan Maison to GitHub Pages
 
 on:
   push:
@@ -40,9 +40,8 @@ jobs:
       - name: Run unit tests
         run: npx vitest run --maxWorkers=2
 
-      - name: Build read-only viewer
+      - name: Build application
         env:
-          VITE_READONLY_MODE: "true"
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           VITE_DRIVE_FOLDER_ID: ${{ vars.VITE_DRIVE_FOLDER_ID }}
         run: npm run build
