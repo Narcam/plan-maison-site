@@ -21,7 +21,7 @@ import {
 } from './contracts/planSchema.ts';
 import { createSceneManager, type SceneManager } from './scene-manager.ts';
 import { createViewerControls, type ViewerControls } from './viewer-controls.ts';
-import type { EditorControls } from './editor-controls.ts';
+import type { EditorControls, EditorMode } from './editor-controls.ts';
 import {
   DRIVE_WRITE_SCOPE,
   DriveClientError,
@@ -38,7 +38,7 @@ import {
 
 const EDITOR_STORAGE_KEY = 'plan_maison_modulable_v9';
 const DEFAULT_EDITOR_HINT =
-  'Clic : sélectionner • <b>G</b> Déplacer • <b>R</b> Tourner • <b>Ctrl+D</b> Dupliquer • <b>Suppr</b> Supprimer • <b>Ctrl+Z</b> Annuler';
+  'Clic : sélectionner • <b>Shift+Clic</b> Multi • <b>G</b> Déplacer • <b>R</b> Tourner • <b>S</b> Redim. • <b>Suppr</b> Supprimer • <b>Ctrl+Z</b> Annuler';
 const DEFAULT_VIEWER_HINT =
   'Vue 3D : 1 doigt tourner • Plan 2D : 1 doigt déplacer • 2 doigts zoomer • Tap : fiche élément';
 
@@ -785,8 +785,12 @@ async function bootstrap(): Promise<void> {
     const inspColorLabel = getEl<HTMLSpanElement>('insp-color-label');
     const inspColorPalette = getEl<HTMLDivElement>('insp-color-palette');
     const inspLockBtn = getEl<HTMLButtonElement>('insp-lock-btn');
+    const inspDupBtn = getEl<HTMLButtonElement>('insp-dup-btn');
+    const inspDelBtn = getEl<HTMLButtonElement>('insp-del-btn');
+    const rotBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.rot-btn'));
     const toolTranslateBtn = getEl<HTMLButtonElement>('tool-translate');
     const toolRotateBtn = getEl<HTMLButtonElement>('tool-rotate');
+    const toolResizeBtn = getEl<HTMLButtonElement>('tool-resize');
     const btnUndo = getEl<HTMLButtonElement>('btn-undo');
     const btnRedo = getEl<HTMLButtonElement>('btn-redo');
     const eyeBtn = getEl<HTMLButtonElement>('btn-eye-level');
@@ -800,17 +804,72 @@ async function bootstrap(): Promise<void> {
       statusHint.innerHTML = DEFAULT_EDITOR_HINT;
     };
 
-    function renderInspector(data: PlanItem | null): void {
-      if (!data || previewReadOnly) {
+    function setSingleFieldsDisabled(disabled: boolean): void {
+      inspNameInput.disabled = disabled;
+      inspZoneInput.disabled = disabled;
+      inspX.disabled = disabled;
+      inspY.disabled = disabled;
+      inspZ.disabled = disabled;
+      inspW.disabled = disabled;
+      inspD.disabled = disabled;
+      inspH.disabled = disabled;
+      inspRot.disabled = disabled;
+      rotBtns.forEach((btn) => {
+        btn.disabled = disabled;
+      });
+      toolRotateBtn.disabled = disabled;
+      toolResizeBtn.disabled = disabled;
+      inspLockBtn.disabled = disabled;
+      inspDupBtn.disabled = disabled;
+    }
+
+    function renderInspector(items: PlanItem[]): void {
+      if (items.length === 0 || previewReadOnly) {
         inspPanel.classList.add('hidden');
         return;
       }
       isUpdatingInspectorUI = true;
       inspPanel.classList.remove('hidden');
+
+      if (items.length > 1) {
+        const lockedCount = items.filter((it) => it.locked).length;
+        inspTypeBadge.textContent = 'Sélection multiple';
+        inspLockBadge.textContent = `${lockedCount} verrouillé${lockedCount > 1 ? 's' : ''}`;
+        inspLockBadge.classList.toggle('hidden', lockedCount === 0);
+        inspLockBtn.textContent = '🔒 Verrou';
+
+        inspNameInput.value = `${items.length} objets sélectionnés`;
+        inspZoneInput.value = '—';
+        inspX.value = '';
+        inspY.value = '';
+        inspZ.value = '';
+        inspW.value = '';
+        inspD.value = '';
+        inspH.value = '';
+        inspRot.value = '';
+        setSingleFieldsDisabled(true);
+
+        const firstColor = items[0].color;
+        const allSameColor = items.every((it) => it.color === firstColor);
+        inspColorLabel.textContent = allSameColor
+          ? getColorLabel(firstColor)
+          : 'Couleurs variées';
+        inspColorPalette.querySelectorAll<HTMLButtonElement>('.color-swatch').forEach((btn) => {
+          btn.classList.toggle('active', allSameColor && btn.dataset['colorKey'] === firstColor);
+        });
+        inspDelBtn.textContent = '🗑 Suppr.';
+        isUpdatingInspectorUI = false;
+        return;
+      }
+
+      const data = items[0];
       const def = CATALOG[data.type];
       inspTypeBadge.textContent = def ? def.name : data.type;
+      inspLockBadge.textContent = 'Verrouillé';
       inspLockBadge.classList.toggle('hidden', !data.locked);
       inspLockBtn.textContent = data.locked ? '🔓 Déverr.' : '🔒 Verrou';
+      setSingleFieldsDisabled(false);
+      toolResizeBtn.disabled = Boolean(data.locked);
 
       inspNameInput.value = data.name;
       inspZoneInput.value = data.zone;
@@ -826,21 +885,23 @@ async function bootstrap(): Promise<void> {
       inspColorPalette.querySelectorAll<HTMLButtonElement>('.color-swatch').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset['colorKey'] === data.color);
       });
+      inspDelBtn.textContent = '🗑 Suppr.';
       isUpdatingInspectorUI = false;
     }
 
-    function updateToolButtons(mode: 'translate' | 'rotate'): void {
+    function updateToolButtons(mode: EditorMode): void {
       const activeCls =
-        'py-1.5 rounded-lg text-[11px] font-semibold bg-white text-slate-900 shadow-sm';
+        'py-1.5 px-1 rounded-lg text-[10.5px] font-semibold bg-white text-slate-900 shadow-sm whitespace-nowrap';
       const idleCls =
-        'py-1.5 rounded-lg text-[11px] font-medium text-slate-600 hover:text-slate-900';
+        'py-1.5 px-1 rounded-lg text-[10.5px] font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap';
       toolTranslateBtn.className = mode === 'translate' ? activeCls : idleCls;
       toolRotateBtn.className = mode === 'rotate' ? activeCls : idleCls;
+      toolResizeBtn.className = mode === 'resize' ? activeCls : idleCls;
     }
 
     const controls = createEditorControls(sceneManager, {
       onSelect: renderInspector,
-      onItemChanged: renderInspector,
+      onItemChanged: (item) => renderInspector([item]),
       onModeChange: updateToolButtons,
       onHistoryChange: (canUndo, canRedo) => {
         btnUndo.disabled = !canUndo;
@@ -958,6 +1019,7 @@ async function bootstrap(): Promise<void> {
             color: def.defaultColor,
             locked: false,
             isRear: pt.isRear,
+            ...(def.defaultSillH !== undefined ? { sillH: def.defaultSillH } : {}),
           });
           showToast(`"${def.name}" ajouté (${pt.zone})`);
         });
@@ -1004,6 +1066,7 @@ async function bootstrap(): Promise<void> {
     getEl<HTMLButtonElement>('insp-close').addEventListener('click', () => controls.selectItem(null));
     toolTranslateBtn.addEventListener('click', () => controls.setMode('translate'));
     toolRotateBtn.addEventListener('click', () => controls.setMode('rotate'));
+    toolResizeBtn.addEventListener('click', () => controls.setMode('resize'));
     getEl<HTMLInputElement>('toggle-move-y').addEventListener('change', (e) => {
       controls.setAllowMoveY((e.currentTarget as HTMLInputElement).checked);
     });
@@ -1076,12 +1139,24 @@ async function bootstrap(): Promise<void> {
       controls.updateSelectedData({ locked: !wasLocked }, false);
       showToast(wasLocked ? 'Élément déverrouillé' : 'Élément verrouillé');
     });
-    getEl<HTMLButtonElement>('insp-dup-btn').addEventListener('click', () => {
+    inspDupBtn.addEventListener('click', () => {
       if (controls.duplicateSelected()) showToast('Élément dupliqué');
     });
-    getEl<HTMLButtonElement>('insp-del-btn').addEventListener('click', () => {
-      if (controls.deleteSelected()) showToast('Élément supprimé');
-      else showToast('Élément verrouillé : déverrouillez avant de supprimer');
+    inspDelBtn.addEventListener('click', () => {
+      const res = controls.deleteSelected();
+      if (res.deleted === 0) {
+        showToast(
+          res.skippedLocked > 0
+            ? 'Élément(s) verrouillé(s) : déverrouillez avant de supprimer'
+            : 'Aucun élément à supprimer'
+        );
+      } else if (res.skippedLocked > 0) {
+        showToast(
+          `${res.deleted} supprimé(s), ${res.skippedLocked} verrouillé(s) ignoré(s)`
+        );
+      } else {
+        showToast(res.deleted > 1 ? `${res.deleted} éléments supprimés` : 'Élément supprimé');
+      }
     });
 
     modeFurnitureBtn.addEventListener('click', () => setEditLayerUI('furniture'));

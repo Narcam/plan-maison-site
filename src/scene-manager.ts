@@ -39,7 +39,6 @@ export interface SceneManager {
   renderer: THREE.WebGLRenderer;
   controls: OrbitControls;
   structure: HouseStructure;
-  selectionHelper: THREE.BoxHelper;
   itemsMap: Map<string, SceneItemEntry>;
   loadPlan: (plan: PlanMaison, resetCamera?: boolean) => void;
   getCurrentPlan: () => PlanMaison;
@@ -53,6 +52,8 @@ export interface SceneManager {
   getItem: (id: string | null) => PlanItem | null;
   getItemGroup: (id: string | null) => THREE.Group | null;
   setSelectedVisual: (id: string | null) => void;
+  setSelectedVisuals: (ids: string[]) => void;
+  setSelectionHelpersVisible: (visible: boolean) => void;
   refreshSelectionBox: () => void;
   getPickableMeshes: (layerFilter?: 'plan' | 'furniture' | null) => THREE.Mesh[];
   setWallMode: (full: boolean) => void;
@@ -226,15 +227,12 @@ export function createSceneManager(
   const itemsMap = new Map<string, SceneItemEntry>();
   const roomLabelEls: RoomLabelRef[] = [];
 
-  // Selection BoxHelper
-  const selectionHelper = new THREE.BoxHelper(
-    new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)),
-    0xf59e0b
-  );
-  selectionHelper.visible = false;
-  scene.add(selectionHelper);
-
-  let selectedId: string | null = null;
+  // Selection BoxHelpers (supports single and multi-selection)
+  const selectionHelpersGroup = new THREE.Group();
+  scene.add(selectionHelpersGroup);
+  const selectionHelpers = new Map<string, THREE.BoxHelper>();
+  const selectedIds = new Set<string>();
+  let selectionHelpersVisible = true;
   let showLabels = false;
   let showItemLabels = false;
   let keyboardWalkEnabled = !isReadOnly;
@@ -246,7 +244,15 @@ export function createSceneManager(
   let camAnim: CameraAnimation | null = null;
 
   function syncLabelsLayerDisplay(): void {
-    labelsLayer.style.display = showLabels || showItemLabels || Boolean(selectedId) ? 'block' : 'none';
+    labelsLayer.style.display = showLabels || showItemLabels || selectedIds.size > 0 ? 'block' : 'none';
+  }
+
+  function clearSelectionHelpers(): void {
+    for (const helper of selectionHelpers.values()) {
+      selectionHelpersGroup.remove(helper);
+      helper.dispose();
+    }
+    selectionHelpers.clear();
   }
 
   function rebuildRoomLabels(rooms: PlanRoom[]): void {
@@ -314,8 +320,9 @@ export function createSceneManager(
     entry.group.rotation.set(0, THREE.MathUtils.degToRad(entry.data.rotY || 0), 0, 'YXZ');
     entry.group.visible = entry.data.isRear ? showRear : true;
     entry.labelEl.textContent = entry.data.name;
-    if (selectedId === id) {
-      selectionHelper.setFromObject(entry.group);
+    const helper = selectionHelpers.get(id);
+    if (helper) {
+      helper.setFromObject(entry.group);
     }
   }
 
@@ -328,8 +335,9 @@ export function createSceneManager(
     itemsRoot.add(newGroup);
     entry.group = newGroup;
     entry.labelEl.textContent = entry.data.name;
-    if (selectedId === id) {
-      selectionHelper.setFromObject(newGroup);
+    const helper = selectionHelpers.get(id);
+    if (helper) {
+      helper.setFromObject(newGroup);
     }
   }
 
@@ -339,9 +347,14 @@ export function createSceneManager(
     itemsRoot.remove(entry.group);
     entry.labelEl.remove();
     itemsMap.delete(id);
-    if (selectedId === id) {
-      selectedId = null;
-      selectionHelper.visible = false;
+    if (selectedIds.delete(id)) {
+      const helper = selectionHelpers.get(id);
+      if (helper) {
+        selectionHelpersGroup.remove(helper);
+        helper.dispose();
+        selectionHelpers.delete(id);
+      }
+      selectionHelpersGroup.visible = selectionHelpersVisible && selectedIds.size > 0;
     }
   }
 
@@ -430,31 +443,42 @@ export function createSceneManager(
     };
   }
 
-  function setSelectedVisual(id: string | null): void {
-    if (selectedId && itemsMap.has(selectedId)) {
-      itemsMap.get(selectedId)?.labelEl.classList.remove('selected');
+  function setSelectedVisuals(ids: string[]): void {
+    for (const prevId of selectedIds) {
+      itemsMap.get(prevId)?.labelEl.classList.remove('selected');
     }
-    selectedId = id;
-    if (id && itemsMap.has(id)) {
+    selectedIds.clear();
+    clearSelectionHelpers();
+
+    for (const id of ids) {
       const entry = itemsMap.get(id);
-      if (entry) {
-        selectionHelper.setFromObject(entry.group);
-        selectionHelper.visible = true;
-        entry.labelEl.classList.add('selected');
-      }
-    } else {
-      selectionHelper.visible = false;
+      if (!entry || selectedIds.has(id)) continue;
+      selectedIds.add(id);
+      const helper = new THREE.BoxHelper(entry.group, 0xf59e0b);
+      selectionHelpersGroup.add(helper);
+      selectionHelpers.set(id, helper);
+      entry.labelEl.classList.add('selected');
     }
+    selectionHelpersGroup.visible = selectionHelpersVisible && selectedIds.size > 0;
     syncLabelsLayerDisplay();
     updateLabels();
   }
 
+  function setSelectedVisual(id: string | null): void {
+    setSelectedVisuals(id ? [id] : []);
+  }
+
+  function setSelectionHelpersVisible(visible: boolean): void {
+    selectionHelpersVisible = visible;
+    selectionHelpersGroup.visible = visible && selectedIds.size > 0;
+  }
+
   function refreshSelectionBox(): void {
-    if (selectedId && itemsMap.has(selectedId)) {
-      const entry = itemsMap.get(selectedId);
+    for (const [id, helper] of selectionHelpers.entries()) {
+      const entry = itemsMap.get(id);
       if (entry) {
-        selectionHelper.setFromObject(entry.group);
-        selectionHelper.update();
+        helper.setFromObject(entry.group);
+        helper.update();
       }
     }
   }
@@ -608,7 +632,7 @@ export function createSceneManager(
   // Projected labels update
   const tempV = new THREE.Vector3();
   function updateLabels(): void {
-    if (!showLabels && !showItemLabels && !selectedId) return;
+    if (!showLabels && !showItemLabels && selectedIds.size === 0) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     for (const r of roomLabelEls) {
@@ -627,9 +651,8 @@ export function createSceneManager(
     }
     for (const entry of itemsMap.values()) {
       const isPlan = entry.data.layer === 'plan';
-      const shouldShow = isPlan
-        ? entry.data.id === selectedId
-        : showItemLabels || entry.data.id === selectedId;
+      const isSelected = selectedIds.has(entry.data.id);
+      const shouldShow = isPlan ? isSelected : showItemLabels || isSelected;
       if (!shouldShow || !entry.group.visible) {
         entry.labelEl.style.opacity = '0';
         continue;
@@ -748,7 +771,11 @@ export function createSceneManager(
     }
     updateEyeLevelWalk();
     controls.update();
-    if (selectionHelper.visible) selectionHelper.update();
+    if (selectionHelpersGroup.visible) {
+      for (const helper of selectionHelpers.values()) {
+        helper.update();
+      }
+    }
     renderer.render(scene, camera);
     updateLabels();
   }
@@ -769,7 +796,6 @@ export function createSceneManager(
     renderer,
     controls,
     structure,
-    selectionHelper,
     itemsMap,
     loadPlan,
     getCurrentPlan,
@@ -783,6 +809,8 @@ export function createSceneManager(
     getItem,
     getItemGroup,
     setSelectedVisual,
+    setSelectedVisuals,
+    setSelectionHelpersVisible,
     refreshSelectionBox,
     getPickableMeshes,
     setWallMode,
