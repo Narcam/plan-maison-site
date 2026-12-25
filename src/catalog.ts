@@ -386,7 +386,7 @@ export const CATALOG: Record<string, CatalogItemDef> = {
       [[-w / 2 + 0.06, -d / 2 + 0.06], [w / 2 - 0.06, -d / 2 + 0.06], [-w / 2 + 0.06, d / 2 - 0.06], [w / 2 - 0.06, d / 2 - 0.06]].forEach(([lx, lz]) => {
         g.add(box(lx - 0.03, lx + 0.03, 0, 0.08, lz - 0.03, lz + 0.03, MAT.darkWood));
       });
-      // Headboard (wood framed in thin black edge like Chambre parentale 2.jpg)
+      // Headboard (wood framed in thin black edge)
       g.add(box(-w / 2 - 0.03, w / 2 + 0.03, 0.25, h + 0.02, -d / 2, -d / 2 + 0.06, MAT.blackMetal));
       g.add(box(-w / 2, w / 2, 0.28, h - 0.01, -d / 2 + 0.02, -d / 2 + 0.08, MAT.mediumOak));
       // Mattress
@@ -1727,7 +1727,7 @@ export const CATALOG: Record<string, CatalogItemDef> = {
   },
 
   // =======================================================================
-  // NOUVEAUX MOBILIERS (ISSUS DES 11 PHOTOS DE RÉFÉRENCE)
+  // NOUVEAUX MOBILIERS GÉNÉRIQUES
   // =======================================================================
   christmas_tree: {
     type: 'christmas_tree',
@@ -1800,26 +1800,28 @@ export const CATALOG: Record<string, CatalogItemDef> = {
 
   shoe_rack: {
     type: 'shoe_rack',
-    name: 'Meuble d\'entrée + Arbre à chat',
+    name: 'Étagère d\'entrée',
     category: 'salon',
     defaultDims: { w: 0.95, h: 0.95, d: 0.28 },
     defaultColor: 'mediumOak',
-    desc: 'Étagère bois 3 niveaux d\'entrée avec panier et petit arbre à chat.',
+    desc: 'Étagère bois 3 niveaux d\'entrée avec panier de rangement.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
-      const rackW = w * 0.68;
-      // Wood shelf sides & 3 shelves
-      g.add(box(-w / 2, -w / 2 + 0.03, 0, h, -d / 2, d / 2, primaryMat));
-      g.add(box(-w / 2 + rackW - 0.03, -w / 2 + rackW, 0, h, -d / 2, d / 2, primaryMat));
-      [0.08, 0.38, 0.68, h - 0.03].forEach((sy) => {
-        g.add(box(-w / 2, -w / 2 + rackW, sy, sy + 0.03, -d / 2, d / 2, primaryMat));
+      const t = Math.min(0.03, w * 0.08);
+      // Wood shelf sides
+      g.add(box(-w / 2, -w / 2 + t, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(w / 2 - t, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      // 4 horizontal shelves spanning between side panels (no coplanar overlap)
+      const s0 = h * 0.08;
+      [s0, h * 0.40, h * 0.70, h - t].forEach((sy) => {
+        g.add(box(-w / 2 + t, w / 2 - t, sy, sy + t, -d / 2, d / 2, primaryMat));
       });
-      g.add(box(-w / 2 + 0.05, -w / 2 + rackW * 0.52, 0.11, 0.32, -d / 2 + 0.03, d / 2 - 0.02, MAT.ceramicWhite));
-      // Small cat tree on the +X side
-      const cx = w / 2 - 0.14;
-      g.add(box(cx - 0.14, cx + 0.14, 0, 0.04, -d / 2 + 0.02, d / 2 - 0.02, MAT.sofaGray));
-      g.add(cyl(0.035, 0.035, 0.44, 10, cx, 0.26, 0, MAT.wicker));
-      g.add(box(cx - 0.13, cx + 0.13, 0.48, 0.52, -d / 2 + 0.02, d / 2 - 0.02, MAT.sofaGray));
+      // White storage basket resting on the lower shelf
+      const innerW = Math.max(0.05, w - t * 2);
+      const bMargin = Math.min(0.04, innerW * 0.08);
+      const bx1 = -w / 2 + t + bMargin;
+      const bx2 = Math.min(w / 2 - t - bMargin, bx1 + innerW * 0.46);
+      g.add(box(bx1, bx2, s0 + t, Math.min(h * 0.38, s0 + t + (h * 0.32 - t) * 0.78), -d / 2 + 0.03, d / 2 - 0.02, MAT.ceramicWhite));
       return g;
     }
   },
@@ -1855,7 +1857,7 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     category: 'chambres',
     defaultDims: { w: 1.05, h: 2.10, d: 0.56 },
     defaultColor: 'lightOak',
-    desc: 'Armoire 2 portes (1 porte miroir pleine hauteur + 1 porte bois, Ch. Est-Nord).',
+    desc: 'Armoire 2 portes (1 porte miroir pleine hauteur + 1 porte bois).',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
       g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
@@ -1962,6 +1964,538 @@ export const CATALOG: Record<string, CatalogItemDef> = {
       [-w / 4 - 0.028, -w / 4 + 0.028, w / 4 - 0.028, w / 4 + 0.028].forEach((hx) => {
         g.add(box(hx - 0.009, hx + 0.009, h * 0.36, h * 0.54, d / 2, d / 2 + 0.024, MAT.blackMetal));
       });
+      return g;
+    }
+  },
+
+  // =======================================================================
+  // NOUVEAUX ASSETS GÉNÉRIQUES (LOT 3A)
+  // =======================================================================
+  piscine: {
+    type: 'piscine',
+    name: 'Piscine',
+    category: 'exterieur',
+    defaultDims: { w: 6.00, h: 0.20, d: 3.00 },
+    defaultColor: 'poolCoping',
+    defaultY: -0.50,
+    desc: 'Bassin rectangulaire avec margelles pierre claire, parois bleu clair et eau turquoise semi-transparente.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const copingW = Math.min(0.28, w * 0.12, d * 0.16);
+      const innerW = Math.max(0.2, w - copingW * 2);
+      const innerD = Math.max(0.2, d - copingW * 2);
+      const linerTop = h * 0.35;
+      const waterY = Math.max(linerTop + 0.02, h - 0.06);
+
+      // Margelles périphériques en pierre claire
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, -d / 2 + copingW, primaryMat));
+      g.add(box(-w / 2, w / 2, 0, h, d / 2 - copingW, d / 2, primaryMat));
+      g.add(box(-w / 2, -w / 2 + copingW, 0, h, -d / 2 + copingW, d / 2 - copingW, primaryMat));
+      g.add(box(w / 2 - copingW, w / 2, 0, h, -d / 2 + copingW, d / 2 - copingW, primaryMat));
+
+      // Bassin intérieur (fond + léger rebord liner bleu clair)
+      g.add(box(-innerW / 2, innerW / 2, 0, 0.04, -innerD / 2, innerD / 2, MAT.poolLiner));
+      const linerT = 0.03;
+      g.add(box(-innerW / 2, innerW / 2, 0.04, h - 0.01, -innerD / 2, -innerD / 2 + linerT, MAT.poolLiner));
+      g.add(box(-innerW / 2, innerW / 2, 0.04, h - 0.01, innerD / 2 - linerT, innerD / 2, MAT.poolLiner));
+      g.add(box(-innerW / 2, -innerW / 2 + linerT, 0.04, h - 0.01, -innerD / 2 + linerT, innerD / 2 - linerT, MAT.poolLiner));
+      g.add(box(innerW / 2 - linerT, innerW / 2, 0.04, h - 0.01, -innerD / 2 + linerT, innerD / 2 - linerT, MAT.poolLiner));
+
+      // Plan d'eau turquoise semi-transparent
+      g.add(box(-innerW / 2 + linerT, innerW / 2 - linerT, waterY - 0.02, waterY, -innerD / 2 + linerT, innerD / 2 - linerT, MAT.poolWater));
+      return g;
+    }
+  },
+
+  armoire_toilette_miroir: {
+    type: 'armoire_toilette_miroir',
+    name: 'Armoire de toilette miroir',
+    category: 'sdb',
+    defaultDims: { w: 0.80, h: 0.70, d: 0.18 },
+    defaultColor: 'lightOak',
+    defaultY: 1.30,
+    desc: 'Meuble mural en bois avec double porte miroir en façade.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const frontRecess = Math.min(0.02, d * 0.30);
+      const bodyFrontZ = d / 2 - frontRecess;
+      // Caisson bois en retrait de 2 cm à l'avant
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, bodyFrontZ, primaryMat));
+      // Double porte miroir nettement devant le caisson avec fin interstice central de 6 mm
+      const zGap = Math.min(0.004, frontRecess * 0.25);
+      const doorBackZ = bodyFrontZ + zGap;
+      const doorFrontZ = d / 2;
+      const margin = Math.min(0.008, w * 0.05, h * 0.05);
+      const gap = 0.006;
+      g.add(box(-w / 2 + margin, -gap / 2, margin, h - margin, doorBackZ, doorFrontZ, MAT.mirror));
+      g.add(box(gap / 2, w / 2 - margin, margin, h - margin, doorBackZ, doorFrontZ, MAT.mirror));
+      return g;
+    }
+  },
+
+  douche_italienne_droite: {
+    type: 'douche_italienne_droite',
+    name: 'Douche italienne (paroi droite)',
+    category: 'sdb',
+    defaultDims: { w: 1.20, h: 2.00, d: 0.90 },
+    defaultColor: 'ceramicWhite',
+    desc: 'Receveur plat, caniveau, colonne noire au fond et paroi vitrée fixe à droite sur toute la profondeur.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const trayH = 0.06;
+      // Receveur plat
+      g.add(box(-w / 2, w / 2, 0, trayH, -d / 2, d / 2, primaryMat));
+      // Caniveau linéaire au fond
+      g.add(box(-w * 0.34, w * 0.34, trayH, trayH + 0.008, -d / 2 + 0.08, -d / 2 + 0.14, MAT.chrome));
+      // Paroi vitrée fixe placée à DROITE (+X) sur toute la longueur/profondeur (-d/2..+d/2)
+      g.add(box(w / 2 - 0.02, w / 2, trayH, h, -d / 2, d / 2, MAT.glass));
+      // Profilés noirs
+      g.add(box(w / 2 - 0.028, w / 2 + 0.004, h - 0.03, h, -d / 2, d / 2, MAT.blackMetal));
+      g.add(box(w / 2 - 0.028, w / 2 + 0.004, trayH, h, -d / 2, -d / 2 + 0.028, MAT.blackMetal));
+      g.add(box(w / 2 - 0.028, w / 2 + 0.004, trayH, h, d / 2 - 0.028, d / 2, MAT.blackMetal));
+      // Colonne de douche noire sur le mur du fond (-Z)
+      g.add(box(-0.11, 0.11, 0.95, 1.03, -d / 2 + 0.015, -d / 2 + 0.06, MAT.blackMetal));
+      g.add(cyl(0.014, 0.014, Math.min(1.10, h - 0.90), 10, 0, 1.48, -d / 2 + 0.04, MAT.blackMetal));
+      g.add(box(-0.015, 0.015, h - 0.10, h - 0.07, -d / 2 + 0.04, -d / 2 + 0.32, MAT.blackMetal));
+      g.add(cyl(0.11, 0.11, 0.02, 16, 0, h - 0.11, -d / 2 + 0.30, MAT.blackMetal));
+      return g;
+    }
+  },
+
+  armoire_3p_miroir_gauche: {
+    type: 'armoire_3p_miroir_gauche',
+    name: 'Armoire 3 portes (miroir gauche)',
+    category: 'chambres',
+    defaultDims: { w: 1.25, h: 2.10, d: 0.60 },
+    defaultColor: 'lightOak',
+    desc: 'Armoire 3 portes asymétrique : miroir gauche (40 %), bois centre (40 %), bois droite (20 %).',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const split1 = -w / 2 + w * 0.40;
+      const split2 = -w / 2 + w * 0.80;
+      // Caisson
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      // Porte miroir à gauche (40 %)
+      g.add(box(-w / 2 + 0.015, split1 - 0.008, 0.03, h - 0.03, d / 2 - 0.004, d / 2 + 0.014, MAT.mirror));
+      // Traits de séparation verticaux entre les 3 portes
+      g.add(box(split1 - 0.006, split1 + 0.006, 0.02, h - 0.02, d / 2 - 0.004, d / 2 + 0.016, MAT.charcoal));
+      g.add(box(split2 - 0.006, split2 + 0.006, 0.02, h - 0.02, d / 2 - 0.004, d / 2 + 0.016, MAT.charcoal));
+      // Poignées verticales fines
+      g.add(box(split1 - 0.038, split1 - 0.024, h * 0.42, h * 0.62, d / 2 + 0.014, d / 2 + 0.028, MAT.blackMetal));
+      g.add(box(split1 + 0.024, split1 + 0.038, h * 0.42, h * 0.62, d / 2, d / 2 + 0.024, MAT.blackMetal));
+      g.add(box(split2 + 0.022, split2 + 0.036, h * 0.42, h * 0.62, d / 2, d / 2 + 0.024, MAT.blackMetal));
+      return g;
+    }
+  },
+
+  lit_double_sans_tete: {
+    type: 'lit_double_sans_tete',
+    name: 'Lit double sans tête',
+    category: 'chambres',
+    defaultDims: { w: 1.60, h: 0.55, d: 2.00 },
+    defaultColor: 'fabricBeige',
+    desc: 'Lit double avec cadre bois, pieds, matelas, couette et 2 oreillers, sans tête de lit.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const legH = Math.min(0.10, h * 0.18);
+      const frameTop = Math.min(0.30, h * 0.54);
+      const mattressTop = Math.min(0.46, h * 0.84);
+      // 4 pieds
+      [
+        [-w / 2 + 0.06, -d / 2 + 0.06],
+        [w / 2 - 0.06, -d / 2 + 0.06],
+        [-w / 2 + 0.06, d / 2 - 0.06],
+        [w / 2 - 0.06, d / 2 - 0.06],
+      ].forEach(([lx, lz]) => {
+        g.add(box(lx - 0.03, lx + 0.03, 0, legH, lz - 0.03, lz + 0.03, MAT.darkWood));
+      });
+      // Cadre bois
+      g.add(box(-w / 2, w / 2, legH, frameTop, -d / 2, d / 2, MAT.lightOak));
+      // Matelas (strictement sans tête de lit)
+      g.add(box(-w / 2 + 0.03, w / 2 - 0.03, frameTop, mattressTop, -d / 2 + 0.03, d / 2 - 0.03, MAT.ceramicWhite));
+      // Couette
+      g.add(box(-w / 2 + 0.01, w / 2 - 0.01, frameTop + 0.02, Math.min(h, mattressTop + 0.05), -d * 0.22, d / 2, primaryMat));
+      // 2 oreillers
+      const pw = w * 0.36;
+      const pillowTop = Math.min(h, mattressTop + 0.09);
+      g.add(box(-w * 0.24 - pw / 2, -w * 0.24 + pw / 2, mattressTop, pillowTop, -d / 2 + 0.10, -d / 2 + 0.42, MAT.ceramicWhite));
+      g.add(box(w * 0.24 - pw / 2, w * 0.24 + pw / 2, mattressTop, pillowTop, -d / 2 + 0.10, -d / 2 + 0.42, MAT.ceramicWhite));
+      return g;
+    }
+  },
+
+  etagere_chevet_simple: {
+    type: 'etagere_chevet_simple',
+    name: 'Étagère chevet simple',
+    category: 'chambres',
+    defaultDims: { w: 0.35, h: 0.85, d: 0.30 },
+    defaultColor: 'lightOak',
+    desc: 'Petite étagère chevet ouverte en bois posée au sol avec 3 niches ouvertes.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const t = 0.022;
+      // Montants latéraux + fond fin
+      g.add(box(-w / 2, -w / 2 + t, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(w / 2 - t, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 + t, w / 2 - t, 0, h, -d / 2, -d / 2 + 0.016, primaryMat));
+      // 4 tablettes (3 niches ouvertes, posé au sol)
+      const shelves = 4;
+      for (let i = 0; i < shelves; i++) {
+        const sy = (i / (shelves - 1)) * (h - t);
+        g.add(box(-w / 2 + t, w / 2 - t, sy, sy + t, -d / 2 + 0.016, d / 2, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  porte_placard_double: {
+    type: 'porte_placard_double',
+    name: 'Double porte placard',
+    category: 'archi',
+    layer: 'plan',
+    defaultDims: { w: 1.20, h: 2.10, d: 0.06 },
+    defaultColor: 'ceramicWhite',
+    desc: 'Double porte de placard blanche avec rainure centrale et 2 poignées discrètes.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const frameT = 0.028;
+      // Cadre discret
+      g.add(box(-w / 2, -w / 2 + frameT, 0, h, -d / 2, d / 2, MAT.wallInt));
+      g.add(box(w / 2 - frameT, w / 2, 0, h, -d / 2, d / 2, MAT.wallInt));
+      g.add(box(-w / 2, w / 2, h - frameT, h, -d / 2, d / 2, MAT.wallInt));
+      // 2 vantaux blancs
+      g.add(box(-w / 2 + frameT, -0.004, 0.005, h - frameT, -d * 0.35, d * 0.35, primaryMat));
+      g.add(box(0.004, w / 2 - frameT, 0.005, h - frameT, -d * 0.35, d * 0.35, primaryMat));
+      // Rainure centrale
+      g.add(box(-0.004, 0.004, 0.005, h - frameT, -d * 0.36, d * 0.36, MAT.rearFurniture));
+      // 2 poignées discrètes
+      g.add(box(-0.052, -0.036, h * 0.46, h * 0.56, d * 0.35, d * 0.55, MAT.silver));
+      g.add(box(0.036, 0.052, h * 0.46, h * 0.56, d * 0.35, d * 0.55, MAT.silver));
+      return g;
+    }
+  },
+
+  porte_garage: {
+    type: 'porte_garage',
+    name: 'Porte de garage',
+    category: 'archi',
+    layer: 'plan',
+    defaultDims: { w: 2.40, h: 2.10, d: 0.10 },
+    defaultColor: 'ceramicWhite',
+    desc: 'Porte de garage blanche à rainures verticales, encadrement gris foncé et poignée ronde noire.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const frameT = 0.06;
+      // Encadrement gris foncé
+      g.add(box(-w / 2, -w / 2 + frameT, 0, h, -d / 2, d / 2, MAT.charcoal));
+      g.add(box(w / 2 - frameT, w / 2, 0, h, -d / 2, d / 2, MAT.charcoal));
+      g.add(box(-w / 2, w / 2, h - frameT, h, -d / 2, d / 2, MAT.charcoal));
+      // Panneau blanc principal
+      const innerW = Math.max(0.2, w - frameT * 2);
+      const innerH = Math.max(0.2, h - frameT);
+      g.add(box(-innerW / 2, innerW / 2, 0, innerH, -d * 0.35, d * 0.35, primaryMat));
+      // Rainures verticales régulières
+      const grooves = Math.max(4, Math.round(innerW / 0.16));
+      for (let i = 1; i < grooves; i++) {
+        const gx = -innerW / 2 + (i / grooves) * innerW;
+        g.add(box(gx - 0.004, gx + 0.004, 0.02, innerH - 0.02, d * 0.34, d * 0.38, MAT.rearFurniture));
+      }
+      // Petite poignée ronde noire centrée dans le tiers inférieur
+      const handle = cyl(0.028, 0.028, 0.03, 14, 0, innerH * 0.24, d * 0.42, MAT.blackMetal);
+      handle.rotation.x = Math.PI / 2;
+      g.add(handle);
+      return g;
+    }
+  },
+
+  escalier_terrasse_inverse: {
+    type: 'escalier_terrasse_inverse',
+    name: 'Escalier terrasse (inversé)',
+    category: 'exterieur',
+    defaultDims: { w: 0.90, h: 0.63, d: 2.20 },
+    defaultColor: 'terracotta',
+    defaultY: -0.50,
+    desc: '4 marches terre cuite avec muret latéral placé de l’autre côté (symétrie X).',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const paraW = Math.min(0.25, d * 0.14);
+      // Muret latéral inversé sur le côté -Z (symétrie miroir de stairs_terracotta)
+      g.add(box(-w / 2, w / 2, 0, h - 0.05, -d / 2, -d / 2 + paraW, MAT.wallExt));
+      g.add(box(-w / 2 - 0.02, w / 2 + 0.02, h - 0.05, h, -d / 2 - 0.02, -d / 2 + paraW + 0.02, primaryMat));
+      // 4 marches descendant vers -X
+      const steps = 4;
+      const sw = w / steps;
+      for (let i = 0; i < steps; i++) {
+        const sh = ((i + 1) / steps) * (h - 0.14);
+        const x1 = -w / 2 + i * sw;
+        g.add(box(x1, x1 + sw, 0, sh, -d / 2 + paraW, d / 2, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  escalier_parpaing: {
+    type: 'escalier_parpaing',
+    name: 'Escalier parpaing',
+    category: 'exterieur',
+    defaultDims: { w: 1.20, h: 0.50, d: 0.90 },
+    defaultColor: 'concreteBlock',
+    defaultY: -0.50,
+    desc: 'Escalier extérieur simple de 3 marches en parpaing gris brut sans bordure décorative.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const steps = 3;
+      const sd = d / steps;
+      for (let i = 0; i < steps; i++) {
+        const sh = ((steps - i) / steps) * h;
+        const z1 = -d / 2 + i * sd;
+        g.add(box(-w / 2, w / 2, 0, sh, z1, z1 + sd, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  arbre_a_chat: {
+    type: 'arbre_a_chat',
+    name: 'Arbre à chat compact',
+    category: 'salon',
+    defaultDims: { w: 0.40, h: 0.75, d: 0.40 },
+    defaultColor: 'sofaGray',
+    desc: 'Petit arbre à chat avec niche cubique basse, poteau griffoir sisal et plateforme carrée.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const nicheH = h * 0.42;
+      const platT = Math.min(0.045, h * 0.08);
+      const wallT = Math.min(0.032, w * 0.12, d * 0.12, nicheH * 0.15);
+
+      // Niche cubique basse en panneaux (fond, dessus, dos, côtés + montants avant)
+      g.add(box(-w / 2, w / 2, 0, wallT, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2, w / 2, nicheH - wallT, nicheH, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2, w / 2, wallT, nicheH - wallT, -d / 2, -d / 2 + wallT, primaryMat));
+      g.add(box(-w / 2, -w / 2 + wallT, wallT, nicheH - wallT, -d / 2 + wallT, d / 2, primaryMat));
+      g.add(box(w / 2 - wallT, w / 2, wallT, nicheH - wallT, -d / 2 + wallT, d / 2, primaryMat));
+      // Montants frontaux encadrant l'ouverture
+      const openingHalfW = w * 0.28;
+      const openingTop = nicheH * 0.78;
+      g.add(box(-w / 2 + wallT, -openingHalfW, wallT, nicheH - wallT, d / 2 - wallT, d / 2, primaryMat));
+      g.add(box(openingHalfW, w / 2 - wallT, wallT, nicheH - wallT, d / 2 - wallT, d / 2, primaryMat));
+      g.add(box(-openingHalfW, openingHalfW, openingTop, nicheH - wallT, d / 2 - wallT, d / 2, primaryMat));
+      // Fond sombre de la niche en retrait (zéro Z-fighting)
+      g.add(box(-w / 2 + wallT + 0.004, w / 2 - wallT - 0.004, wallT + 0.002, nicheH - wallT - 0.002, -d / 2 + wallT + 0.004, d / 2 - wallT - 0.015, MAT.charcoal));
+
+      // Poteau griffoir cylindrique beige / sisal
+      const postH = Math.max(0.05, h - nicheH - platT);
+      const postR = Math.min(0.045, w * 0.14, d * 0.14);
+      g.add(cyl(postR, postR, postH, 16, 0, nicheH + postH / 2, 0, MAT.fabricBeige));
+
+      // Plateforme carrée en haut
+      const topW = w * 0.92;
+      const topD = d * 0.92;
+      g.add(box(-topW / 2, topW / 2, h - platT, h, -topD / 2, topD / 2, primaryMat));
+      return g;
+    }
+  },
+
+  tabouret_rond: {
+    type: 'tabouret_rond',
+    name: 'Tabouret rond scandinave',
+    category: 'salon',
+    defaultDims: { w: 0.36, h: 0.45, d: 0.36 },
+    defaultColor: 'teal',
+    desc: 'Tabouret rond avec assise rembourrée et 4 pieds bois clair fuselés inclinés.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const seatH = Math.min(0.10, h * 0.24);
+      const r = Math.min(w, d) / 2;
+      const seat = cyl(r, r * 0.98, seatH, 24, 0, h - seatH / 2, 0, primaryMat);
+      if (r > 0) {
+        seat.scale.set(w / (r * 2), 1, d / (r * 2));
+      }
+      g.add(seat);
+
+      const legTopY = h - seatH + 0.01;
+      const up = new THREE.Vector3(0, 1, 0);
+      const legRadTop = Math.max(0.016, Math.min(0.026, r * 0.13));
+      const legRadBot = Math.max(0.011, legRadTop * 0.65);
+
+      for (let i = 0; i < 4; i++) {
+        const ang = Math.PI / 4 + (i * Math.PI) / 2;
+        const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
+        const topPt = new THREE.Vector3(cosA * (w * 0.29), legTopY, sinA * (d * 0.29));
+        const botPt = new THREE.Vector3(cosA * (w * 0.425), 0, sinA * (d * 0.425));
+        const dir = new THREE.Vector3().subVectors(topPt, botPt);
+        const len = dir.length();
+        const mid = new THREE.Vector3().addVectors(topPt, botPt).multiplyScalar(0.5);
+        const leg = cyl(legRadTop, legRadBot, len, 12, mid.x, mid.y, mid.z, MAT.lightOak);
+        leg.quaternion.setFromUnitVectors(up, dir.normalize());
+        g.add(leg);
+      }
+      return g;
+    }
+  },
+
+  poubelle_roulante: {
+    type: 'poubelle_roulante',
+    name: 'Poubelle extérieure roulante',
+    category: 'exterieur',
+    defaultDims: { w: 0.50, h: 0.95, d: 0.60 },
+    defaultColor: 'burgundy',
+    desc: 'Bac poubelle extérieur gris anthracite sur 2 roulettes arrière avec couvercle coloré (bordeaux, jaune, etc.).',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const wheelR = Math.min(0.085, h * 0.11, d * 0.16);
+      const wheelT = Math.min(0.04, w * 0.09);
+      const bodyBottom = wheelR * 0.72;
+      const lidH = Math.min(0.08, h * 0.09);
+      const bodyTop = h - lidH;
+      const bodyH = Math.max(0.15, bodyTop - bodyBottom);
+
+      // 2 petites roulettes arrière (-Z) + essieu fin
+      const wheelZ = -d / 2 + wheelR + 0.015;
+      [-w * 0.38, w * 0.38].forEach((wx) => {
+        const wheel = cyl(wheelR, wheelR, wheelT, 16, wx, wheelR, wheelZ, MAT.blackMetal);
+        wheel.rotation.z = Math.PI / 2;
+        g.add(wheel);
+      });
+      const axle = cyl(0.012, 0.012, w * 0.84, 8, 0, wheelR, wheelZ, MAT.silver);
+      axle.rotation.z = Math.PI / 2;
+      g.add(axle);
+
+      // Corps gris anthracite légèrement évasé vers le haut
+      const bodyGeom = new THREE.CylinderGeometry(0.65, 0.53, bodyH, 4, 1);
+      bodyGeom.rotateY(Math.PI / 4);
+      const bodyMesh = new THREE.Mesh(bodyGeom, MAT.charcoal);
+      bodyMesh.scale.set(w * 0.92, 1, d * 0.88);
+      bodyMesh.position.set(0, bodyBottom + bodyH / 2, 0.01);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      g.add(bodyMesh);
+
+      // Bordure haute et barre de poussée arrière
+      const rimH = Math.min(0.038, bodyH * 0.07);
+      g.add(box(-w * 0.48, w * 0.48, bodyTop - rimH, bodyTop, -d * 0.44, d * 0.46, MAT.charcoal));
+      g.add(box(-w * 0.42, w * 0.42, bodyTop - rimH * 1.1, bodyTop - rimH * 0.2, -d * 0.50, -d * 0.44, MAT.blackMetal));
+
+      // Couvercle teinté via primaryMat (avec jeu vertical anti Z-fighting)
+      const lidGap = 0.004;
+      const lidBaseY = bodyTop + lidGap;
+      g.add(box(-w * 0.49, w * 0.49, lidBaseY, lidBaseY + lidH * 0.55, -d * 0.45, d * 0.47, primaryMat));
+      g.add(box(-w * 0.42, w * 0.42, lidBaseY + lidH * 0.55, h, -d * 0.36, d * 0.36, primaryMat));
+      return g;
+    }
+  },
+
+  caillebotis_bois: {
+    type: 'caillebotis_bois',
+    name: 'Caillebotis bois',
+    category: 'exterieur',
+    defaultDims: { w: 1.40, h: 0.04, d: 0.70 },
+    defaultColor: 'darkWood',
+    desc: 'Caillebotis extérieur plat en lattes de bois parallèles légèrement espacées.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const battenH = Math.max(0.008, h * 0.40);
+      const battenW = Math.min(0.045, w * 0.08);
+      // 3 tasseaux de support transversaux sous les lames
+      [-w * 0.40, 0, w * 0.40].forEach((bx) => {
+        g.add(box(bx - battenW / 2, bx + battenW / 2, 0, battenH, -d / 2 + 0.015, d / 2 - 0.015, primaryMat));
+      });
+      // Lames parallèles orientées selon X, espacées selon Z
+      const slatCount = Math.max(3, Math.round(d / 0.085));
+      const gap = Math.min(0.014, (d / slatCount) * 0.22);
+      const slatD = Math.max(0.015, (d - gap * (slatCount - 1)) / slatCount);
+      for (let i = 0; i < slatCount; i++) {
+        const z1 = -d / 2 + i * (slatD + gap);
+        g.add(box(-w / 2, w / 2, battenH, h, z1, z1 + slatD, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  treillis_bois: {
+    type: 'treillis_bois',
+    name: 'Treillis bois ajouré',
+    category: 'exterieur',
+    defaultDims: { w: 1.00, h: 1.10, d: 0.05 },
+    defaultColor: 'lightOak',
+    desc: 'Panneau brise-vue en treillis bois clair ajouré (quadrillage de fines lattes et cadre).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const frameW = Math.min(0.045, w * 0.08, h * 0.08);
+      const innerW = Math.max(0.05, w - frameW * 2);
+      const innerH = Math.max(0.05, h - frameW * 2);
+
+      // Cadre bois 4 côtés (sans chevauchement coplanaire)
+      g.add(box(-w / 2, -w / 2 + frameW, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(w / 2 - frameW, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 + frameW, w / 2 - frameW, 0, frameW, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 + frameW, w / 2 - frameW, h - frameW, h, -d / 2, d / 2, primaryMat));
+
+      // Quadrillage : lattes verticales en z=[-slatD, 0] et horizontales en z=[0.001, slatD+0.001]
+      const slatD = Math.max(0.008, Math.min(0.014, d * 0.34));
+      const slatT = Math.min(0.022, innerW * 0.06, innerH * 0.06);
+      const vCount = Math.max(2, Math.round(innerW / 0.14));
+      const hCount = Math.max(2, Math.round(innerH / 0.14));
+
+      for (let i = 1; i < vCount; i++) {
+        const vx = -w / 2 + frameW + (i / vCount) * innerW;
+        g.add(box(vx - slatT / 2, vx + slatT / 2, frameW, h - frameW, -slatD, 0, primaryMat));
+      }
+      for (let j = 1; j < hCount; j++) {
+        const hy = frameW + (j / hCount) * innerH;
+        g.add(box(-w / 2 + frameW, w / 2 - frameW, hy - slatT / 2, hy + slatT / 2, 0.001, slatD + 0.001, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  portail_fer_noir: {
+    type: 'portail_fer_noir',
+    name: 'Portail fer forgé noir',
+    category: 'exterieur',
+    defaultDims: { w: 3.00, h: 1.75, d: 0.10 },
+    defaultColor: 'blackMetal',
+    desc: 'Portail ou portillon en fer forgé noir avec poteaux, soubassement plein, barreaux et pointes.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const postW = Math.min(0.10, w * 0.08, d);
+      const innerW = Math.max(0.1, w - postW * 2);
+      const baseBottom = Math.min(0.05, h * 0.04);
+      const railH = Math.min(0.045, h * 0.04);
+      const railD = Math.min(0.04, d * 0.55);
+      const panelTop = h * 0.34;
+      const topRailY = h - Math.min(0.14, h * 0.10);
+
+      // 2 poteaux latéraux carrés
+      g.add(box(-w / 2, -w / 2 + postW, 0, h, -postW / 2, postW / 2, primaryMat));
+      g.add(box(w / 2 - postW, w / 2, 0, h, -postW / 2, postW / 2, primaryMat));
+
+      // Traverses basse, médiane et haute
+      g.add(box(-innerW / 2, innerW / 2, baseBottom, baseBottom + railH, -railD / 2, railD / 2, primaryMat));
+      g.add(box(-innerW / 2, innerW / 2, panelTop - railH, panelTop, -railD / 2, railD / 2, primaryMat));
+      g.add(box(-innerW / 2, innerW / 2, topRailY, topRailY + railH, -railD / 2, railD / 2, primaryMat));
+
+      // Soubassement plein en tôle sur le tiers inférieur
+      const sheetD = Math.max(0.008, railD * 0.35);
+      g.add(box(-innerW / 2, innerW / 2, baseBottom + railH, panelTop - railH, -sheetD / 2, sheetD / 2, primaryMat));
+
+      // Barreaux verticaux sur les deux tiers supérieurs + pointes discrètes en haut
+      const barCount = Math.max(3, Math.round(innerW / 0.14));
+      const barR = Math.min(0.014, innerW / (barCount * 5));
+      const barBottom = panelTop;
+      const barTop = Math.min(h - 0.04, topRailY + railH + 0.06);
+      const tipH = Math.max(0.03, Math.min(0.07, h - barTop));
+
+      for (let i = 1; i < barCount; i++) {
+        const bx = -innerW / 2 + (i / barCount) * innerW;
+        g.add(box(bx - barR, bx + barR, barBottom, barTop, -barR, barR, primaryMat));
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(barR * 1.45, tipH, 4), primaryMat);
+        tip.rotation.y = Math.PI / 4;
+        tip.position.set(bx, barTop + tipH / 2, 0);
+        tip.castShadow = true;
+        g.add(tip);
+      }
       return g;
     }
   },

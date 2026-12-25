@@ -1,18 +1,33 @@
 // =========================================================================
-// Google Identity Services + Drive API v3 Connector (strict drive.readonly)
+// Google Identity Services + Drive API v3 Connector
 // Compliant with [ARCH-06]: safe fetch binding, folder ID hardening,
 // Zod jitless validation, 60s token expiration margin.
 // =========================================================================
-import { ENV_DRIVE_FOLDER_ID, ENV_GOOGLE_CLIENT_ID } from '../config.ts';
-import { parsePlanMaison, type PlanMaison } from '../contracts/planSchema.ts';
+import {
+  ENV_DRIVE_FOLDER_ID,
+  ENV_GOOGLE_CLIENT_ID,
+  IS_READONLY,
+  isDesktopPointer,
+} from '../config.ts';
+import {
+  PlanMaisonSchema,
+  parsePlanMaison,
+  type PlanMaison,
+} from '../contracts/planSchema.ts';
 
 export const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+export const DRIVE_WRITE_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+export function resolveDriveScope(desktop = isDesktopPointer()): string {
+  return IS_READONLY || !desktop ? DRIVE_READONLY_SCOPE : DRIVE_WRITE_SCOPE;
+}
 
 const TOKEN_STORAGE_KEY = 'plan_maison_drive_token_v1';
 const FOLDER_ID_STORAGE_KEY = 'plan_maison_drive_folder_id_v1';
 const CLIENT_ID_STORAGE_KEY = 'plan_maison_google_client_id_v1';
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UPLOAD_API_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const PLAN_FILENAME = 'plan_maison.json';
 
 export type DriveClientErrorCode =
@@ -104,9 +119,10 @@ function getSafeStorage(): Storage | null {
 interface StoredTokenPayload {
   accessToken: string;
   expiresAt: number;
+  scope?: string;
 }
 
-export function getStoredAccessToken(): string | null {
+export function getStoredAccessToken(requiredScope?: string): string | null {
   const storage = getSafeStorage();
   if (!storage) return null;
   try {
@@ -132,6 +148,9 @@ export function getStoredAccessToken(): string | null {
       storage.removeItem(TOKEN_STORAGE_KEY);
       return null;
     }
+    if (requiredScope && payload.scope !== requiredScope) {
+      return null;
+    }
     return payload.accessToken;
   } catch {
     storage.removeItem(TOKEN_STORAGE_KEY);
@@ -139,13 +158,14 @@ export function getStoredAccessToken(): string | null {
   }
 }
 
-export function saveAccessToken(accessToken: string, expiresInSec: number): void {
+export function saveAccessToken(accessToken: string, expiresInSec: number, scope?: string): void {
   const storage = getSafeStorage();
   if (!storage) return;
   const safeExpiresIn = Number.isFinite(expiresInSec) && expiresInSec > 0 ? expiresInSec : 3600;
   const payload: StoredTokenPayload = {
     accessToken,
     expiresAt: Date.now() + safeExpiresIn * 1000,
+    ...(scope ? { scope } : {}),
   };
   try {
     storage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(payload));
@@ -249,11 +269,12 @@ interface WindowWithGoogle {
 
 /**
  * Triggers Google Identity Services OAuth2 token flow synchronously from a user gesture.
- * Strictly requests `drive.readonly`.
+ * Uses `drive.readonly` on mobile / readonly builds and `drive` on desktop pointer devices.
  */
 export function requestDriveAccessToken(
   clientId: string,
-  prompt: '' | 'consent' = ''
+  prompt: '' | 'consent' = '',
+  scopeOverride?: string
 ): Promise<string> {
   const trimmedClientId = clientId.trim();
   if (!trimmedClientId) {
@@ -276,11 +297,13 @@ export function requestDriveAccessToken(
     );
   }
 
+  const scope = scopeOverride ?? resolveDriveScope();
+
   return new Promise<string>((resolve, reject) => {
     try {
       const tokenClient = oauth2.initTokenClient({
         client_id: trimmedClientId,
-        scope: DRIVE_READONLY_SCOPE,
+        scope,
         callback: (response: GisTokenResponse) => {
           if (response.error) {
             reject(
@@ -302,7 +325,7 @@ export function requestDriveAccessToken(
           }
           const expiresIn =
             typeof response.expires_in === 'number' ? response.expires_in : 3600;
-          saveAccessToken(response.access_token, expiresIn);
+          saveAccessToken(response.access_token, expiresIn, scope);
           resolve(response.access_token);
         },
         error_callback: (err: GisErrorResponse) => {
@@ -322,7 +345,10 @@ export function requestDriveAccessToken(
   });
 }
 
-function handleDriveHttpError(status: number, context: 'list' | 'download'): DriveClientError {
+function handleDriveHttpError(
+  status: number,
+  context: 'list' | 'download' | 'upload'
+): DriveClientError {
   if (status === 401) {
     clearAccessToken();
     return new DriveClientError(
@@ -334,7 +360,9 @@ function handleDriveHttpError(status: number, context: 'list' | 'download'): Dri
   if (status === 403) {
     return new DriveClientError(
       'FORBIDDEN',
-      'Accès refusé par Google Drive (HTTP 403). Vérifiez que ce compte Google a bien accès en lecture au dossier cible.',
+      context === 'upload'
+        ? 'Écriture refusée par Google Drive (HTTP 403). Vérifiez vos droits d’édition sur ce fichier.'
+        : 'Accès refusé par Google Drive (HTTP 403). Vérifiez que ce compte Google a bien accès en lecture au dossier cible.',
       403
     );
   }
@@ -358,6 +386,9 @@ interface DriveFileEntry {
   id: string;
   name: string;
   modifiedTime?: string;
+  capabilities?: {
+    canEdit?: boolean;
+  };
 }
 
 interface DriveFilesListResponse {
@@ -375,12 +406,26 @@ export interface FetchPlanFromDriveResult {
   fileId: string;
   fileName: string;
   modifiedTime?: string;
+  canEdit: boolean;
 }
+
+export interface SavePlanToDriveOptions {
+  accessToken: string;
+  canEdit: boolean;
+  fetchImpl?: FetchLike;
+}
+
+export interface SavePlanToDriveResult {
+  fileId: string;
+  modifiedTime?: string;
+}
+
+const FILE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 /**
  * Finds `plan_maison.json` (trashed = false) inside the target Drive folder,
  * downloads its content (`alt=media`), and validates it strictly with PlanMaisonSchema.
- * Read-only: performs exclusively HTTP GET requests.
+ * Exposes `capabilities.canEdit` as `canEdit`.
  */
 export async function fetchPlanFromDrive(
   options: FetchPlanFromDriveOptions
@@ -402,7 +447,7 @@ export async function fetchPlanFromDrive(
   const query = `name = '${PLAN_FILENAME}' and '${validFolderId}' in parents and trashed = false`;
   const listUrl =
     `${DRIVE_API_BASE}/files?q=${encodeURIComponent(query)}` +
-    '&fields=files(id,name,modifiedTime)&pageSize=5&orderBy=modifiedTime%20desc';
+    '&fields=files(id,name,modifiedTime,capabilities(canEdit))&pageSize=5&orderBy=modifiedTime%20desc';
 
   let listResponse: Response;
   try {
@@ -477,5 +522,91 @@ export async function fetchPlanFromDrive(
     fileId: targetFile.id,
     fileName: targetFile.name || PLAN_FILENAME,
     modifiedTime: targetFile.modifiedTime,
+    canEdit: targetFile.capabilities?.canEdit === true,
+  };
+}
+
+/**
+ * Updates `plan_maison.json` on Google Drive using PATCH uploadType=media.
+ * Validates the payload with PlanMaisonSchema and checks `options.canEdit` before any network call.
+ */
+export async function savePlanToDrive(
+  fileId: string,
+  plan: PlanMaison,
+  options: SavePlanToDriveOptions
+): Promise<SavePlanToDriveResult> {
+  if (!options.canEdit) {
+    throw new DriveClientError(
+      'FORBIDDEN',
+      'Écriture refusée : droits d’édition Drive absents.',
+      403
+    );
+  }
+
+  const trimmedFileId = fileId.trim();
+  if (!trimmedFileId || !FILE_ID_REGEX.test(trimmedFileId)) {
+    throw new DriveClientError(
+      'NOT_FOUND',
+      'Identifiant de fichier Google Drive invalide pour la sauvegarde.'
+    );
+  }
+
+  const accessToken = options.accessToken.trim();
+  if (!accessToken) {
+    throw new DriveClientError(
+      'UNAUTHORIZED',
+      'Session Google manquante. Veuillez vous connecter.'
+    );
+  }
+
+  const validated = PlanMaisonSchema.safeParse(plan);
+  if (!validated.success) {
+    const firstIssue = validated.error.issues[0];
+    const path = firstIssue ? firstIssue.path.join('.') : 'root';
+    const detail = firstIssue ? firstIssue.message : 'Données non conformes';
+    throw new DriveClientError(
+      'INVALID_PLAN',
+      `Plan invalide avant sauvegarde Drive (${path}) : ${detail}`
+    );
+  }
+
+  const safeFetch = createSafeFetch(options.fetchImpl);
+  const uploadUrl = `${DRIVE_UPLOAD_API_BASE}/files/${encodeURIComponent(trimmedFileId)}?uploadType=media`;
+
+  let response: Response;
+  try {
+    response = await safeFetch(uploadUrl, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+      },
+      body: JSON.stringify(validated.data, null, 2),
+    });
+  } catch (err) {
+    if (err instanceof DriveClientError) throw err;
+    throw new DriveClientError(
+      'NETWORK_ERROR',
+      'Impossible d’enregistrer plan_maison.json sur Google Drive. Vérifiez votre connexion internet.'
+    );
+  }
+
+  if (!response.ok) {
+    throw handleDriveHttpError(response.status, 'upload');
+  }
+
+  let modifiedTime: string | undefined;
+  try {
+    const payload = (await response.json()) as { modifiedTime?: unknown };
+    if (typeof payload.modifiedTime === 'string' && payload.modifiedTime.length > 0) {
+      modifiedTime = payload.modifiedTime;
+    }
+  } catch {
+    // Some responses may omit JSON body; fallback to metadata timestamp
+  }
+
+  return {
+    fileId: trimmedFileId,
+    modifiedTime: modifiedTime ?? validated.data.metadata.updatedAt,
   };
 }
