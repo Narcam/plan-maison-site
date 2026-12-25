@@ -1,0 +1,28 @@
+# Dépendances et build
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Variables d'environnement et secrets
+.env
+.env.*
+!.env.example
+
+# Tests et rapports Playwright
+playwright-report/
+test-results/
+
+# Sauvegardes temporaires et caches
+.tmp_backup_*/
+__pycache__/
+*.pyc
+*.log
+
+# Système et éditeurs
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.vscode/*
+!.vscode/extensions.json
