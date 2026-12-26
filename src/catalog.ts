@@ -6827,28 +6827,83 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     name: 'Escalier bois jardin',
     category: 'archi',
     layer: 'plan',
-    defaultDims: { w: 2.00, h: 0.45, d: 0.90 },
+    defaultDims: { w: 2.10, h: 0.43, d: 1.45 },
     defaultColor: 'deckWood',
-    defaultY: -0.50,
-    desc: '3 marches en bois à nez chanfreiné descendant vers le jardin (+Z) avec 2 spots LED cerclés.',
+    defaultY: -0.48,
+    desc: '5 marches en bois à lames rainurées descendant vers le jardin (+Z), 2 spots LED inox sur la 3e marche et bordure végétale latérale en escalier.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
-      const steps = 3;
+      const steps = 5;
       const sd = d / steps;
-      const treadH = Math.min(0.036, h / steps * 0.30);
+      const treadH = Math.min(0.032, (h / (steps + 1)) * 0.42);
+      const plankGap = 0.004;
+      const noseOverhang = 0.014;
+      const plankD = Math.max(0.02, (sd + noseOverhang - plankGap) / 2);
+
+      // Contremarche haute de raccord terrasse (z = -d/2) jusqu'à y = h
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, -d / 2 + 0.024, primaryMat));
+
+      // 5 marches fermées descendantes (-Z -> +Z), girons en 2 lames chanfreinées
       for (let i = 0; i < steps; i++) {
-        const sh = h - i * (h / steps) * 0.72;
+        const topY = h * ((steps - i) / (steps + 1));
         const z1 = -d / 2 + i * sd;
-        const riserH = Math.max(0.02, sh - treadH);
-        g.add(box(-w / 2, w / 2, 0, riserH, z1, z1 + sd - 0.008, primaryMat));
-        const tread = createRoundedBox(w, treadH, sd + 0.014, 0.008, primaryMat, { bevel: 0.004, segments: 4 });
-        tread.position.set(0, riserH, z1 + sd / 2 + 0.005);
-        g.add(tread);
+        const riserH = Math.max(0.016, topY - treadH);
+
+        // Contremarche fermée légèrement en retrait sous le nez de marche
+        g.add(box(-w / 2, w / 2, 0, riserH, z1, z1 + sd - 0.012, primaryMat));
+
+        // 2 lames parallèles à X avec joint fin et nez débordant vers +Z
+        const treadBackZ = createRoundedBox(w, treadH, plankD, 0.006, primaryMat, { bevel: 0.003, segments: 4 });
+        treadBackZ.position.set(0, riserH, z1 + plankD / 2);
+        g.add(treadBackZ);
+
+        const treadFrontZ = createRoundedBox(w, treadH, plankD, 0.006, primaryMat, { bevel: 0.003, segments: 4 });
+        treadFrontZ.position.set(0, riserH, z1 + plankD + plankGap + plankD / 2);
+        g.add(treadFrontZ);
+
+        // Bordure végétale latérale en escalier (joue droite +X)
+        const hedgeW = 0.065;
+        const hedgeH = Math.max(0.02, topY - 0.004);
+        const hedgeX = w / 2 + 0.028;
+        const hedgeBlock = createRoundedBox(hedgeW, hedgeH, sd + 0.01, 0.018, MAT.foliageDark, {
+          bevel: 0.006,
+          segments: 3,
+        });
+        hedgeBlock.position.set(hedgeX, 0, z1 + sd / 2);
+        g.add(hedgeBlock);
+
+        // 2 petites touffes organiques le long de la marche
+        for (let t = 0; t < 2; t++) {
+          const tz = z1 + (t === 0 ? sd * 0.28 : sd * 0.72);
+          const tr = Math.min(0.032, sd * 0.14);
+          const tuftMat = (i + t) % 2 === 0 ? MAT.foliageDark : MAT.foliageLight;
+          const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(tr, 0), tuftMat);
+          tuft.position.set(hedgeX + (t === 0 ? 0.010 : -0.006), Math.max(tr, hedgeH - 0.008), tz);
+          tuft.scale.set(1.0, 0.72, 1.15);
+          tuft.castShadow = true;
+          tuft.receiveShadow = true;
+          g.add(tuft);
+        }
+
+        // 2 minuscules touches fleuries blanches
+        for (let b = 0; b < 2; b++) {
+          const bz = z1 + (b === 0 ? sd * 0.36 : sd * 0.78);
+          const bloom = new THREE.Mesh(new THREE.OctahedronGeometry(0.010, 0), MAT.ceramicWhite);
+          bloom.position.set(hedgeX + (b === 0 ? 0.022 : 0.014), Math.max(0.012, hedgeH * (b === 0 ? 0.96 : 0.62)), bz);
+          bloom.castShadow = false;
+          bloom.receiveShadow = true;
+          g.add(bloom);
+        }
       }
-      [-w / 2 + 0.14, w / 2 - 0.14].forEach((lx) => {
-        g.add(cyl(0.056, 0.056, 0.010, 12, lx, h + 0.004, -d / 2 + 0.12, MAT.chrome));
-        g.add(cyl(0.044, 0.044, 0.014, 12, lx, h + 0.007, -d / 2 + 0.12, MAT.ledGlow));
+
+      // 2 spots LED ronds inox encastrés sur la 3e marche (i = 2, marche centrale)
+      const midTopY = h * ((steps - 2) / (steps + 1));
+      const midZ = -d / 2 + 2.5 * sd;
+      [-w / 2 + 0.12, w / 2 - 0.12].forEach((lx) => {
+        g.add(cyl(0.044, 0.048, 0.008, 12, lx, midTopY + 0.003, midZ, MAT.chrome));
+        g.add(cyl(0.033, 0.033, 0.010, 12, lx, midTopY + 0.004, midZ, MAT.ledDiffuser));
       });
+
       return g;
     }
   },
