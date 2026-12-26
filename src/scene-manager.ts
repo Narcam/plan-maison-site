@@ -470,6 +470,7 @@ export function createSceneManager(
 
     structure.rebuild(activePlan.structure);
     structure.fullOnlyGroup.visible = isFullWalls;
+    structure.fullOnlyRearGroup.visible = isFullWalls && showRear;
     structure.ceilingGroup.visible = showCeiling;
     structure.rearHouseGroup.visible = showRear;
 
@@ -480,6 +481,7 @@ export function createSceneManager(
       [
         structure.staticFloorsGroup,
         structure.fullOnlyGroup,
+        structure.fullOnlyRearGroup,
         structure.rearHouseGroup,
         structure.ceilingGroup,
         structure.terraceGardenGroup,
@@ -591,6 +593,7 @@ export function createSceneManager(
   function setWallMode(full: boolean): void {
     isFullWalls = full;
     structure.fullOnlyGroup.visible = full;
+    structure.fullOnlyRearGroup.visible = full && showRear;
     for (const entry of itemsMap.values()) {
       const def = CATALOG[entry.data.type];
       if (def?.respectsWallCut) {
@@ -602,6 +605,7 @@ export function createSceneManager(
   function setRearVisible(visible: boolean): void {
     showRear = visible;
     structure.rearHouseGroup.visible = visible;
+    structure.fullOnlyRearGroup.visible = isFullWalls && visible;
     for (const entry of itemsMap.values()) {
       if (entry.data.isRear) entry.group.visible = visible;
     }
@@ -640,6 +644,7 @@ export function createSceneManager(
     [
       structure.staticFloorsGroup,
       structure.fullOnlyGroup,
+      structure.fullOnlyRearGroup,
       structure.rearHouseGroup,
       structure.ceilingGroup,
       structure.terraceGardenGroup,

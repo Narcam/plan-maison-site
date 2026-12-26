@@ -2022,3 +2022,96 @@ describe('Passe 6 : plan de travail clair, fond évier noir, décroché canapé,
     expect(countMeshesByMat(CATALOG['arbre_citronnier'].buildMesh(1.3, 1.8, 1.3, MAT.foliageLight, MAT), MAT.binYellow)).toBe(10);
   });
 });
+
+describe('Escalier bois jardin 5 marches & prolongation des façades (Murs complets)', () => {
+  it('stairs_wood comporte 5 marches descendantes (-Z -> +Z), 2 spots LED sur la 3e marche et une bordure végétale droite', () => {
+    const def = CATALOG['stairs_wood'];
+    expect(def).toBeDefined();
+    expect(def.defaultDims).toEqual({ w: 2.1, h: 0.43, d: 1.45 });
+
+    const { w, h, d } = def.defaultDims;
+    const g = def.buildMesh(w, h, d, MAT.deckWood, MAT);
+    g.updateMatrixWorld(true);
+
+    // Aucune THREE.Light et min.y >= -0.02
+    let lights = 0;
+    g.traverse((o) => { if (o instanceof THREE.Light) lights++; });
+    expect(lights).toBe(0);
+    expect(new THREE.Box3().setFromObject(g, true).min.y).toBeGreaterThanOrEqual(-0.02);
+
+    // 5 niveaux de marches distincts décroissants de -Z vers +Z (lames en primaryMat)
+    const treadLevels = new Set<number>();
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material === MAT.deckWood) {
+        const b = new THREE.Box3().setFromObject(o);
+        const thickness = b.max.y - b.min.y;
+        if (thickness < 0.035 && b.min.y > 0.01) {
+          treadLevels.add(Math.round(b.max.y * 1000));
+        }
+      }
+    });
+    expect(treadLevels.size).toBe(5);
+    const sortedHeights = Array.from(treadLevels).sort((a, b) => b - a);
+    expect(sortedHeights[0]).toBeGreaterThan(sortedHeights[4]);
+
+    // 2 spots LED (chrome + ledDiffuser) sur la 3e marche (Z proche de 0, aux 2 bords X)
+    const chromeSpots: THREE.Box3[] = [];
+    const diffuserSpots: THREE.Box3[] = [];
+    g.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (o.material === MAT.chrome) chromeSpots.push(new THREE.Box3().setFromObject(o));
+      if (o.material === MAT.ledDiffuser) diffuserSpots.push(new THREE.Box3().setFromObject(o));
+    });
+    expect(chromeSpots.length).toBe(2);
+    expect(diffuserSpots.length).toBe(2);
+    const spotXs = diffuserSpots.map((b) => b.getCenter(new THREE.Vector3()).x).sort((a, b) => a - b);
+    expect(spotXs[0]).toBeLessThan(-w / 2 + 0.25);
+    expect(spotXs[1]).toBeGreaterThan(w / 2 - 0.25);
+    for (const b of diffuserSpots) {
+      expect(Math.abs(b.getCenter(new THREE.Vector3()).z)).toBeLessThan(0.05);
+    }
+
+    // Bordure végétale dense sur la joue droite (+X)
+    const foliageBoxes: THREE.Box3[] = [];
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material === MAT.foliageDark) {
+        foliageBoxes.push(new THREE.Box3().setFromObject(o));
+      }
+    });
+    expect(foliageBoxes.length).toBeGreaterThanOrEqual(5);
+    for (const fb of foliageBoxes) {
+      expect(fb.getCenter(new THREE.Vector3()).x).toBeGreaterThan(w / 2);
+    }
+  });
+
+  it('prolonge les façades jusqu\'au faîtage uniquement pour le plan principal (ceil_living) en mode murs complets', () => {
+    // 1. Plan de démonstration (sans ceil_living) : aucun pignon haut ajouté
+    const demoScene = new THREE.Scene();
+    const demoStruct = buildHouseStructure(demoScene, createDemoPlan().structure);
+    expect(demoStruct.fullOnlyGroup.visible).toBe(false);
+    expect(demoStruct.fullOnlyRearGroup.visible).toBe(false);
+    expect(demoStruct.fullOnlyRearGroup.children.length).toBe(0);
+
+    // 2. Plan principal (avec ceil_living) : pignons + rives terre cuite + cheminée > 4.0 m
+    const mainPlan = createDemoPlan();
+    mainPlan.structure.slabs.push({
+      id: 'ceil_living',
+      x1: 0,
+      x2: 9.4,
+      y1: 2.5,
+      y2: 2.58,
+      z1: -6.35,
+      z2: 0,
+      material: 'ceiling',
+      group: 'ceiling',
+    });
+    const mainScene = new THREE.Scene();
+    const mainStruct = buildHouseStructure(mainScene, mainPlan.structure);
+    expect(mainStruct.fullOnlyGroup.visible).toBe(false);
+    expect(mainStruct.fullOnlyRearGroup.visible).toBe(false);
+    expect(mainStruct.fullOnlyGroup.children.length).toBeGreaterThanOrEqual(8);
+    expect(mainStruct.fullOnlyRearGroup.children.length).toBeGreaterThanOrEqual(8);
+    expect(new THREE.Box3().setFromObject(mainStruct.fullOnlyGroup, true).max.y).toBeGreaterThan(4.0);
+    expect(new THREE.Box3().setFromObject(mainStruct.fullOnlyRearGroup, true).max.y).toBeGreaterThan(4.0);
+  });
+});

@@ -34,11 +34,146 @@ function makeBoxBounds(
   return mesh;
 }
 
+function makeExtrudedWallXY(
+  pts: ReadonlyArray<readonly [number, number]>,
+  z1: number,
+  z2: number,
+  mat: THREE.Material
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  pts.forEach(([x, y], idx) => {
+    if (idx === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  });
+  shape.closePath();
+
+  const minZ = Math.min(z1, z2);
+  const depth = Math.max(0.005, Math.abs(z2 - z1));
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: false,
+  });
+  geom.translate(0, 0, minZ);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function makeSlopedRoofTrim(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  z1: number,
+  z2: number,
+  thickness: number,
+  mat: THREE.Material
+): THREE.Mesh {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.max(0.01, Math.hypot(dx, dy));
+  const depth = Math.max(0.005, Math.abs(z2 - z1));
+  const geom = new THREE.BoxGeometry(len, thickness, depth);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+  mesh.rotation.z = Math.atan2(dy, dx);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function buildFullFacadeExtensions(
+  data: PlanStructure,
+  fullOnlyGroup: THREE.Group,
+  fullOnlyRearGroup: THREE.Group
+): void {
+  if (!data.slabs.some((s) => s.id === 'ceil_living')) return;
+
+  const wallMat = getMaterial('wallExt');
+  const trimMat = getMaterial('terracotta');
+  const chimneyMat = getMaterial('wallRear');
+  const capMat = getMaterial('concreteBlock');
+
+  // Façade Ouest (z = -0.35 .. 0.00) : rampant bas SàM + pignon haut Salon + cheminée
+  fullOnlyGroup.add(
+    makeExtrudedWallXY(
+      [
+        [0, 2.5],
+        [4.1, 2.5],
+        [4.1, 3.35],
+      ],
+      -0.35,
+      0.0,
+      wallMat
+    )
+  );
+  fullOnlyGroup.add(makeSlopedRoofTrim(-0.1, 2.48, 4.12, 3.37, -0.37, 0.08, 0.07, trimMat));
+
+  fullOnlyGroup.add(
+    makeExtrudedWallXY(
+      [
+        [4.1, 2.5],
+        [9.4, 2.5],
+        [9.4, 3.15],
+        [4.95, 4.35],
+        [4.1, 3.9],
+      ],
+      -0.35,
+      0.0,
+      wallMat
+    )
+  );
+  fullOnlyGroup.add(makeSlopedRoofTrim(4.02, 3.86, 4.95, 4.37, -0.37, 0.08, 0.07, trimMat));
+  fullOnlyGroup.add(makeSlopedRoofTrim(4.95, 4.37, 9.5, 3.12, -0.37, 0.08, 0.07, trimMat));
+
+  // Souche de cheminée discrète au faîtage
+  fullOnlyGroup.add(makeBoxBounds(4.72, 5.18, 4.25, 4.92, -0.78, -0.32, chimneyMat));
+  fullOnlyGroup.add(makeBoxBounds(4.66, 5.24, 4.92, 5.02, -0.84, -0.26, capMat));
+
+  // Façade Sud (x = 9.00 .. 9.40) : avant Salon/Bureau + arrière nuit
+  fullOnlyGroup.add(makeBoxBounds(9.0, 9.4, 2.5, 3.15, -6.35, 0.0, wallMat));
+  fullOnlyGroup.add(makeBoxBounds(9.0, 9.48, 3.12, 3.2, -6.35, 0.06, trimMat));
+
+  fullOnlyRearGroup.add(makeBoxBounds(9.0, 9.4, 2.5, 3.4, -15.45, -6.35, wallMat));
+  fullOnlyRearGroup.add(makeBoxBounds(9.0, 9.48, 3.37, 3.45, -15.47, -6.35, trimMat));
+
+  // Façade Nord (-X) : Cuisine, Entrée/WC/SDB, Ch. Parentale
+  fullOnlyGroup.add(makeBoxBounds(0.0, 0.35, 2.5, 2.95, -6.35, -3.25, wallMat));
+  fullOnlyGroup.add(makeBoxBounds(-0.08, 0.35, 2.92, 3.0, -6.37, -3.25, trimMat));
+
+  fullOnlyRearGroup.add(makeBoxBounds(2.0, 2.35, 2.5, 2.95, -11.5, -6.35, wallMat));
+  fullOnlyRearGroup.add(makeBoxBounds(1.92, 2.35, 2.92, 3.0, -11.5, -6.35, trimMat));
+
+  fullOnlyRearGroup.add(makeBoxBounds(0.75, 1.15, 2.5, 2.95, -15.45, -11.5, wallMat));
+  fullOnlyRearGroup.add(makeBoxBounds(0.67, 1.15, 2.92, 3.0, -15.47, -11.5, trimMat));
+
+  // Façade Est arrière (z = -15.45 .. -15.05) : pignon arrière partie nuit
+  fullOnlyRearGroup.add(
+    makeExtrudedWallXY(
+      [
+        [0.75, 2.5],
+        [9.4, 2.5],
+        [9.4, 3.4],
+        [4.95, 4.35],
+        [0.75, 2.95],
+      ],
+      -15.45,
+      -15.05,
+      wallMat
+    )
+  );
+  fullOnlyRearGroup.add(makeSlopedRoofTrim(0.67, 2.93, 4.95, 4.37, -15.53, -15.05, 0.07, trimMat));
+  fullOnlyRearGroup.add(makeSlopedRoofTrim(4.95, 4.37, 9.48, 3.38, -15.53, -15.05, 0.07, trimMat));
+}
+
 function clearGroup(group: THREE.Group): void {
   while (group.children.length > 0) {
     const child = group.children[0];
     group.remove(child);
-    if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+    if (child instanceof THREE.Group) {
+      clearGroup(child);
+    } else if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
       child.geometry.dispose();
     }
   }
@@ -47,6 +182,7 @@ function clearGroup(group: THREE.Group): void {
 export interface HouseStructure {
   staticFloorsGroup: THREE.Group;
   fullOnlyGroup: THREE.Group;
+  fullOnlyRearGroup: THREE.Group;
   rearHouseGroup: THREE.Group;
   ceilingGroup: THREE.Group;
   terraceGardenGroup: THREE.Group;
@@ -60,6 +196,7 @@ export function buildHouseStructure(
 ): HouseStructure {
   const staticFloorsGroup = new THREE.Group();
   const fullOnlyGroup = new THREE.Group();
+  const fullOnlyRearGroup = new THREE.Group();
   const rearHouseGroup = new THREE.Group();
   const ceilingGroup = new THREE.Group();
   const terraceGardenGroup = new THREE.Group();
@@ -67,6 +204,7 @@ export function buildHouseStructure(
 
   scene.add(staticFloorsGroup);
   scene.add(fullOnlyGroup);
+  scene.add(fullOnlyRearGroup);
   scene.add(rearHouseGroup);
   scene.add(ceilingGroup);
   scene.add(terraceGardenGroup);
@@ -93,6 +231,7 @@ export function buildHouseStructure(
   function rebuild(data: PlanStructure): void {
     clearGroup(staticFloorsGroup);
     clearGroup(fullOnlyGroup);
+    clearGroup(fullOnlyRearGroup);
     clearGroup(rearHouseGroup);
     clearGroup(ceilingGroup);
     clearGroup(terraceGardenGroup);
@@ -169,9 +308,12 @@ export function buildHouseStructure(
     const gridMat = new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.34 });
     ownedMaterials.add(gridMat);
     grid50Group.add(new THREE.LineSegments(geo, gridMat));
+
+    buildFullFacadeExtensions(data, fullOnlyGroup, fullOnlyRearGroup);
   }
 
   fullOnlyGroup.visible = false;
+  fullOnlyRearGroup.visible = false;
   ceilingGroup.visible = false;
   grid50Group.visible = false;
 
@@ -180,6 +322,7 @@ export function buildHouseStructure(
   return {
     staticFloorsGroup,
     fullOnlyGroup,
+    fullOnlyRearGroup,
     rearHouseGroup,
     ceilingGroup,
     terraceGardenGroup,
