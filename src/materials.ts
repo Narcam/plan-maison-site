@@ -3,25 +3,63 @@
 // =========================================================================
 import * as THREE from 'three';
 
+export const TILE_SIZE_M = 0.60;
+
+/**
+ * Computes world-scale BoxGeometry UVs so each tile spans exactly tileSize meters
+ * on every face without cloning textures (works for unilateral resizing).
+ */
+export function applyBoxTileUVs(
+  geom: THREE.BoxGeometry,
+  w: number,
+  h: number,
+  d: number,
+  tileSize = TILE_SIZE_M
+): void {
+  const pos = geom.attributes.position;
+  const norm = geom.attributes.normal;
+  const uv = geom.attributes.uv;
+  if (!pos || !norm || !uv) return;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (ny > 0.5) {
+      uv.setXY(i, (x + w / 2) / tileSize, (z + d / 2) / tileSize);
+    } else if (nx > 0.5) {
+      uv.setXY(i, (z + d / 2) / tileSize, (y + h / 2) / tileSize);
+    } else {
+      uv.setXY(i, (x + w / 2) / tileSize, (y + h / 2) / tileSize);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
 function createTileTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#6e7276';
+    // Matte warm taupe-grey 60x60 porcelain tile with subtle grain and fine grout
+    ctx.fillStyle = '#706f6b';
     ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 400; i++) {
-      ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.025)';
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, 8, 8);
+    for (let i = 0; i < 360; i++) {
+      const x = (i * 73) % 256;
+      const y = (i * 151) % 256;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.024)';
+      ctx.fillRect(x, y, 8, 8);
     }
-    ctx.strokeStyle = '#565a5e';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#52514e';
+    ctx.lineWidth = 3;
     ctx.strokeRect(0, 0, 256, 256);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(9.2 / 0.6, 6.8 / 0.6);
+  // Strictly 1 tile = 1 UV unit; real-world 0.60 m scaling is applied via mesh UVs
+  tex.repeat.set(1, 1);
   return tex;
 }
 
@@ -252,6 +290,42 @@ function createSunburstTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createGuitarDarkGreenTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#202924';
+    ctx.fillRect(0, 0, 256, 256);
+    if (typeof ctx.createRadialGradient === 'function') {
+      const grad = ctx.createRadialGradient(128, 152, 18, 128, 142, 132);
+      grad.addColorStop(0.0, '#5a6b5f');
+      grad.addColorStop(0.45, '#3b4a40');
+      grad.addColorStop(0.78, '#232d27');
+      grad.addColorStop(1.0, '#141a16');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+    } else {
+      ctx.fillStyle = '#3b4a40';
+      ctx.beginPath();
+      ctx.arc(128, 148, 92, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5a6b5f';
+      ctx.beginPath();
+      ctx.arc(128, 148, 48, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 16; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
+      ctx.fillRect(0, i * 16, 256, 6);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export const MAT = {
   wallInt: new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.85 }),
   wallExt: new THREE.MeshStandardMaterial({ color: 0xe6cfb5, roughness: 0.9 }),
@@ -341,6 +415,7 @@ export const MAT = {
   tintedGlass: new THREE.MeshPhysicalMaterial({ color: 0x161c22, transparent: true, opacity: 0.90, roughness: 0.12, metalness: 0.25 }),
   carSlate: new THREE.MeshStandardMaterial({ color: 0x5c636b, roughness: 0.28, metalness: 0.45 }),
   guitarSunburst: new THREE.MeshStandardMaterial({ map: createSunburstTexture(), roughness: 0.34, metalness: 0.06 }),
+  guitarDarkGreen: new THREE.MeshStandardMaterial({ map: createGuitarDarkGreenTexture(), roughness: 0.30, metalness: 0.08 }),
   blackMetal: new THREE.MeshStandardMaterial({ color: 0x1f1f22, roughness: 0.45, metalness: 0.6 }),
   charcoal: new THREE.MeshStandardMaterial({ color: 0x25272a, roughness: 0.5 }),
   lightOak: new THREE.MeshStandardMaterial({ color: 0xc49a6c, roughness: 0.65 }),
@@ -426,6 +501,7 @@ export const COLOR_PALETTE: PaletteEntry[] = [
   { key: 'deckWood', label: 'Bois terrasse', hex: '#9c7b5c' },
   { key: 'concreteBlock', label: 'Béton / Parpaing', hex: '#9ea3a8' },
   { key: 'floorGarage', label: 'Béton lisse', hex: '#b8bcc2' },
+  { key: 'floorTile', label: 'Carrelage 60×60 gris', hex: '#706f6b' },
   { key: 'fenceGreen', label: 'Vert clôture', hex: '#2d6b3f' },
 ];
 
@@ -469,6 +545,7 @@ const EXTRA_COLOR_LABELS: Record<string, string> = {
   netMesh: 'Filet noir',
   tintedGlass: 'Vitrage teinté',
   guitarSunburst: 'Bois sunburst',
+  guitarDarkGreen: 'Bois flammé vert sombre',
   awning: 'Toile rayée beige/écru',
 };
 

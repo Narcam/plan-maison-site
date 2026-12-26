@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { PlanItem } from './contracts/planSchema.ts';
 import type { MaterialMap } from './materials.ts';
+import { TILE_SIZE_M, applyBoxTileUVs } from './materials.ts';
 
 export interface CatalogCategory {
   id: string;
@@ -137,22 +138,145 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     category: 'sdb',
     defaultDims: { w: 1.70, h: 0.56, d: 0.75 },
     defaultColor: 'ceramicWhite',
-    desc: 'Baignoire rectangulaire avec rebord et robinetterie chromée.',
+    desc: 'Baignoire encastrée à cuve arrondie, bonde latérale et mitigeur thermostatique chromé centré sur le grand côté arrière.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
-      const t = Math.min(0.08, w * 0.08, d * 0.12);
-      // Outer shell & bottom
-      g.add(box(-w / 2, w / 2, 0, h * 0.25, -d / 2, d / 2, primaryMat));
-      g.add(box(-w / 2, -w / 2 + t, 0, h, -d / 2, d / 2, primaryMat));
-      g.add(box(w / 2 - t, w / 2, 0, h, -d / 2, d / 2, primaryMat));
-      g.add(box(-w / 2, w / 2, 0, h, -d / 2, -d / 2 + t, primaryMat));
-      g.add(box(-w / 2, w / 2, 0, h, d / 2 - t, d / 2, primaryMat));
-      // Inner subtle bottom
-      g.add(box(-w / 2 + t, w / 2 - t, h * 0.25, h * 0.27, -d / 2 + t, d / 2 - t, MAT.marbleLight));
-      // Drain + chrome faucet
-      g.add(cyl(0.03, 0.03, 0.01, 12, -w / 2 + t + 0.16, h * 0.275, 0, MAT.chrome));
-      g.add(box(-w / 2 + 0.01, -w / 2 + 0.06, h, h + 0.12, -0.06, 0.06, MAT.chrome));
-      g.add(box(-w / 2 + 0.05, -w / 2 + 0.18, h + 0.08, h + 0.11, -0.02, 0.02, MAT.chrome));
+      const wallT = Math.min(0.075, w * 0.065, d * 0.12);
+      const rightLedge = Math.min(0.14, w * 0.10);
+      const floorY = Math.max(0.08, h * 0.22);
+
+      const innerLeftX = -w / 2 + wallT;
+      const innerRightX = w / 2 - rightLedge;
+      const innerW = Math.max(0.15, innerRightX - innerLeftX);
+      const innerD = Math.max(0.15, d - wallT * 2);
+      const innerCX = (innerLeftX + innerRightX) / 2;
+      const cornerR = Math.min(0.16, innerW * 0.22, innerD * 0.42);
+
+      // Fond / socle plein (y = 0..floorY)
+      g.add(box(-w / 2, w / 2, 0, floorY, -d / 2, d / 2, primaryMat));
+
+      // Coque et rebord rectangulaires creusés d'une cuve à coins arrondis
+      const outerShape = new THREE.Shape();
+      outerShape.moveTo(-w / 2, -d / 2);
+      outerShape.lineTo(w / 2, -d / 2);
+      outerShape.lineTo(w / 2, d / 2);
+      outerShape.lineTo(-w / 2, d / 2);
+      outerShape.closePath();
+
+      const hw = innerW / 2;
+      const hd = innerD / 2;
+      const hole = new THREE.Path();
+      hole.moveTo(innerCX - hw + cornerR, -hd);
+      hole.lineTo(innerCX + hw - cornerR, -hd);
+      hole.quadraticCurveTo(innerCX + hw, -hd, innerCX + hw, -hd + cornerR);
+      hole.lineTo(innerCX + hw, hd - cornerR);
+      hole.quadraticCurveTo(innerCX + hw, hd, innerCX + hw - cornerR, hd);
+      hole.lineTo(innerCX - hw + cornerR, hd);
+      hole.quadraticCurveTo(innerCX - hw, hd, innerCX - hw, hd - cornerR);
+      hole.lineTo(innerCX - hw, -hd + cornerR);
+      hole.quadraticCurveTo(innerCX - hw, -hd, innerCX - hw + cornerR, -hd);
+      outerShape.holes.push(hole);
+
+      const shellH = Math.max(0.05, h - floorY - 0.002);
+      const shellGeom = new THREE.ExtrudeGeometry(outerShape, {
+        depth: shellH,
+        bevelEnabled: false,
+        curveSegments: 14,
+      });
+      shellGeom.rotateX(-Math.PI / 2);
+      shellGeom.translate(0, floorY + 0.002, 0);
+      const shellMesh = new THREE.Mesh(shellGeom, primaryMat);
+      shellMesh.castShadow = true;
+      shellMesh.receiveShadow = true;
+      g.add(shellMesh);
+
+      // Fond intérieur légèrement contrasté (décalé verticalement, anti Z-fighting)
+      const innerFloorShape = createRoundedRectShape(
+        Math.max(0.10, innerW - 0.008),
+        Math.max(0.10, innerD - 0.008),
+        Math.max(0.01, cornerR - 0.004)
+      );
+      const innerFloorGeom = new THREE.ExtrudeGeometry(innerFloorShape, {
+        depth: 0.012,
+        bevelEnabled: false,
+        curveSegments: 12,
+      });
+      innerFloorGeom.rotateX(-Math.PI / 2);
+      innerFloorGeom.translate(innerCX, floorY + 0.004, 0);
+      const innerFloorMesh = new THREE.Mesh(innerFloorGeom, MAT.marbleLight);
+      innerFloorMesh.receiveShadow = true;
+      g.add(innerFloorMesh);
+
+      // Bonde au fond côté droit (+X) + trop-plein chromé sur la paroi intérieure droite
+      const drainX = innerRightX - Math.min(0.16, innerW * 0.18);
+      g.add(cyl(0.028, 0.028, 0.008, 16, drainX, floorY + 0.020, 0, MAT.chrome));
+      const overflow = cyl(0.026, 0.026, 0.008, 16, innerRightX - 0.005, floorY + shellH * 0.62, 0, MAT.chrome);
+      overflow.rotation.z = Math.PI / 2;
+      g.add(overflow);
+
+      // Mitigeur thermostatique chromé CENTRÉ au milieu du grand côté arrière (-Z, x = 0)
+      const backZ = -d / 2;
+      const mixerY = h + 0.14;
+      const barHalfW = Math.min(0.135, w * 0.14);
+      const barZ = backZ + 0.072;
+      const barR = 0.019;
+
+      // Deux rosaces murales et raccords vers le corps du mitigeur
+      [-barHalfW * 0.62, barHalfW * 0.62].forEach((rx) => {
+        const rosette = cyl(0.028, 0.028, 0.012, 16, rx, mixerY, backZ + 0.008, MAT.chrome);
+        rosette.rotation.x = Math.PI / 2;
+        g.add(rosette);
+        const mountStem = cyl(0.012, 0.012, 0.062, 12, rx, mixerY, backZ + 0.042, MAT.chrome);
+        mountStem.rotation.x = Math.PI / 2;
+        g.add(mountStem);
+      });
+
+      // Barre cylindrique thermostatique horizontale centrée en x = 0
+      const mixerBar = cyl(barR, barR, barHalfW * 2, 18, 0, mixerY, barZ, MAT.chrome);
+      mixerBar.rotation.z = Math.PI / 2;
+      g.add(mixerBar);
+
+      // Deux boutons latéraux de réglage
+      [-barHalfW, barHalfW].forEach((kx) => {
+        const knob = cyl(0.022, 0.022, 0.026, 16, kx, mixerY, barZ, MAT.chrome);
+        knob.rotation.z = Math.PI / 2;
+        g.add(knob);
+      });
+
+      // Bec verseur central orienté vers la cuve (+Z)
+      g.add(box(-0.015, 0.015, mixerY - 0.030, mixerY - 0.008, barZ + 0.010, barZ + 0.115, MAT.chrome));
+      g.add(cyl(0.011, 0.011, 0.018, 12, 0, mixerY - 0.038, barZ + 0.104, MAT.chrome));
+
+      // Support mural + douchette à main à droite du mitigeur + flexible courbe
+      const holderX = Math.min(w * 0.24, barHalfW + 0.085);
+      const holderY = h + 0.30;
+      const wandZ = backZ + 0.070;
+      g.add(box(holderX - 0.018, holderX + 0.018, holderY - 0.018, holderY + 0.018, backZ + 0.002, backZ + 0.048, MAT.chrome));
+      addStrut(
+        g,
+        new THREE.Vector3(holderX, holderY - 0.075, wandZ - 0.008),
+        new THREE.Vector3(holderX, holderY + 0.065, wandZ + 0.026),
+        0.011,
+        MAT.chrome,
+        12
+      );
+      const showerHead = cyl(0.046, 0.038, 0.016, 18, holderX, holderY + 0.085, wandZ + 0.032, MAT.chrome);
+      showerHead.rotation.x = Math.PI * 0.44;
+      g.add(showerHead);
+      const showerFace = cyl(0.038, 0.038, 0.006, 18, holderX, holderY + 0.083, wandZ + 0.042, MAT.ceramicWhite);
+      showerFace.rotation.x = Math.PI * 0.44;
+      g.add(showerFace);
+
+      const hoseCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-barHalfW * 0.08, mixerY - barR - 0.005, barZ),
+        new THREE.Vector3(-barHalfW * 0.04, h + 0.035, barZ + 0.085),
+        new THREE.Vector3(holderX * 0.55, h + 0.022, barZ + 0.095),
+        new THREE.Vector3(holderX, holderY - 0.075, wandZ - 0.008),
+      ]);
+      const hose = new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 22, 0.007, 8, false), MAT.silver);
+      hose.castShadow = true;
+      g.add(hose);
+
       return g;
     }
   },
@@ -384,18 +508,101 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     category: 'wc',
     defaultDims: { w: 0.42, h: 0.85, d: 0.24 },
     defaultColor: 'ceramicWhite',
-    desc: 'Lave-mains suspendu blanc, robinet et siphon noirs, crédence hexagonale.',
+    desc: 'Lave-mains suspendu blanc à cuve creusée et porte-serviette intégré à droite, robinet et siphon noirs mats, crédence hexagonale (sans miroir).',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
-      // Suspended ceramic basin
-      g.add(box(-w / 2, w / 2, h - 0.10, h, -d / 2, d / 2, primaryMat));
-      // Black siphon underneath
-      g.add(cyl(0.022, 0.022, 0.14, 10, 0, h - 0.17, 0, MAT.blackMetal));
-      // Black faucet
-      g.add(cyl(0.015, 0.015, 0.14, 10, 0, h + 0.07, -d / 2 + 0.05, MAT.blackMetal));
-      g.add(box(-0.014, 0.014, h + 0.12, h + 0.145, -d / 2 + 0.05, -d / 2 + 0.16, MAT.blackMetal));
-      // Dark hexagonal splashback strip
-      g.add(box(-w * 0.42, w * 0.42, h, h + 0.19, -d / 2, -d / 2 + 0.018, MAT.charcoal));
+      const basinH = Math.min(0.11, h * 0.18);
+      const basinBot = h - basinH;
+      const basinTop = h;
+      const wallT = Math.min(0.024, w * 0.08, d * 0.13);
+      const backRimD = Math.min(0.068, d * 0.32);
+      const slotW = Math.min(0.062, w * 0.17);
+      const dividerX = w / 2 - slotW - wallT * 0.85;
+
+      // Vasque rectangulaire creusée (fond + 4 parois + cloison porte-serviette à droite)
+      g.add(box(-w / 2, dividerX + wallT * 0.85, basinBot, basinBot + wallT, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2, -w / 2 + wallT, basinBot + wallT, basinTop, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 + wallT, dividerX + wallT * 0.85, basinBot + wallT, basinTop, -d / 2, -d / 2 + backRimD, primaryMat));
+      g.add(box(-w / 2 + wallT, dividerX + wallT * 0.85, basinBot + wallT, basinTop, d / 2 - wallT, d / 2, primaryMat));
+      g.add(box(dividerX, dividerX + wallT * 0.85, basinBot + wallT, basinTop, -d / 2 + backRimD, d / 2 - wallT, primaryMat));
+
+      // Découpe porte-serviette latérale intégrée à droite (+X) + barre support + serviette grise
+      const railBarT = Math.max(0.012, wallT * 0.80);
+      g.add(box(dividerX + wallT * 0.85, w / 2 - railBarT, basinTop - railBarT, basinTop, -d / 2, -d / 2 + railBarT, primaryMat));
+      g.add(box(dividerX + wallT * 0.85, w / 2 - railBarT, basinTop - railBarT, basinTop, d / 2 - railBarT, d / 2, primaryMat));
+      g.add(box(w / 2 - railBarT, w / 2, basinTop - railBarT, basinTop, -d / 2, d / 2, primaryMat));
+
+      // Petite serviette main gris anthracite pliée sur la barre droite
+      const towelW = Math.min(0.028, slotW * 0.55);
+      const towelZ = d * 0.34;
+      g.add(box(w / 2 - railBarT - towelW * 0.45, w / 2 + towelW * 0.45, basinTop - 0.19, basinTop + 0.012, -towelZ, towelZ, MAT.charcoal));
+
+      // Bonde noire mate centrée dans la cuve
+      const bowlLeft = -w / 2 + wallT;
+      const bowlRight = dividerX;
+      const bowlBack = -d / 2 + backRimD;
+      const bowlFront = d / 2 - wallT;
+      const bowlCX = (bowlLeft + bowlRight) / 2;
+      const bowlCZ = (bowlBack + bowlFront) / 2;
+      g.add(cyl(0.022, 0.022, 0.008, 16, bowlCX, basinBot + wallT + 0.004, bowlCZ, MAT.blackMetal));
+
+      // Siphon bouteille noir mat sous la cuve + raccord mural
+      const tailH = Math.max(0.05, Math.min(0.09, h * 0.12));
+      const trapBodyH = 0.072;
+      const trapBotY = basinBot - tailH - trapBodyH * 0.6;
+      g.add(cyl(0.015, 0.015, tailH, 12, bowlCX, basinBot - tailH / 2, bowlCZ, MAT.blackMetal));
+      g.add(cyl(0.026, 0.026, trapBodyH, 16, bowlCX, trapBotY + trapBodyH / 2, bowlCZ, MAT.blackMetal));
+      const pipeLen = Math.max(0.04, bowlCZ - (-d / 2));
+      const pipe = cyl(0.015, 0.015, pipeLen, 12, bowlCX, trapBotY + trapBodyH * 0.62, -d / 2 + pipeLen / 2, MAT.blackMetal);
+      pipe.rotation.x = Math.PI / 2;
+      g.add(pipe);
+      const wallRosette = cyl(0.026, 0.026, 0.008, 14, bowlCX, trapBotY + trapBodyH * 0.62, -d / 2 + 0.004, MAT.blackMetal);
+      wallRosette.rotation.x = Math.PI / 2;
+      g.add(wallRosette);
+
+      // Mitigeur noir mat monté sur la plage arrière gauche (-X, -Z)
+      const faucetX = Math.min(bowlCX - 0.02, -w / 2 + wallT + Math.min(0.055, w * 0.15));
+      const faucetZ = -d / 2 + backRimD * 0.50;
+      g.add(cyl(0.016, 0.018, 0.125, 14, faucetX, basinTop + 0.062, faucetZ, MAT.blackMetal));
+      addStrut(
+        g,
+        new THREE.Vector3(faucetX, basinTop + 0.095, faucetZ),
+        new THREE.Vector3(faucetX + 0.028, basinTop + 0.082, faucetZ + Math.min(0.095, d * 0.42)),
+        0.010,
+        MAT.blackMetal,
+        10
+      );
+      addStrut(
+        g,
+        new THREE.Vector3(faucetX, basinTop + 0.126, faucetZ),
+        new THREE.Vector3(faucetX - 0.006, basinTop + 0.145, faucetZ + 0.042),
+        0.006,
+        MAT.blackMetal,
+        8
+      );
+
+      // Crédence carrelage hexagonal gris anthracite (7 hexagones décalés, zéro miroir)
+      const hexR = Math.min(0.050, w * 0.125);
+      const hexGap = 0.004;
+      const stepX = (hexR * Math.sqrt(3)) + hexGap;
+      const stepY = hexR * 1.5 + hexGap;
+      const baseHexY = basinTop + hexR * 0.65;
+      const hexPositions: Array<[number, number]> = [
+        [-stepX * 1.0, baseHexY],
+        [0, baseHexY],
+        [stepX * 1.0, baseHexY],
+        [-stepX * 0.5, baseHexY + stepY],
+        [stepX * 0.5, baseHexY + stepY],
+        [0, baseHexY + stepY * 2],
+        [stepX * 1.5, baseHexY + stepY],
+      ];
+      for (const [hx, hy] of hexPositions) {
+        if (Math.abs(hx) + hexR > w / 2 + 0.02) continue;
+        const tile = cyl(hexR, hexR, 0.012, 6, hx, hy, -d / 2 + 0.006, MAT.charcoal);
+        tile.rotation.x = Math.PI / 2;
+        g.add(tile);
+      }
+
       return g;
     }
   },
@@ -4351,6 +4558,1317 @@ export const CATALOG: Record<string, CatalogItemDef> = {
         );
       });
 
+      return g;
+    }
+  },
+
+  panier_chat: {
+    type: 'panier_chat',
+    name: 'Panier du chat',
+    category: 'salon',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.56, h: 0.19, d: 0.44 },
+    defaultColor: 'wicker',
+    desc: 'Panier ovale en osier tressé à rebord épais avec coussin intérieur crème moelleux.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const rx = w / 2;
+      const rz = d / 2;
+      const wallH = Math.max(0.05, h);
+      const rimThickness = Math.min(0.032, Math.min(rx, rz) * 0.16, wallH * 0.24);
+      const baseFloorY = Math.max(0.018, wallH * 0.14);
+
+      // Profil Lathe normalisé (rayon max = 1.0) pour le panier ovale évasé à rebord roulé
+      const braidT = Math.max(0.004, Math.min(0.008, wallH * 0.045));
+      const pts: THREE.Vector2[] = [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(0.76, 0),
+        new THREE.Vector2(0.84, wallH * 0.18),
+        new THREE.Vector2(0.92, wallH * 0.52),
+        new THREE.Vector2(0.97, wallH * 0.80),
+        new THREE.Vector2(0.985, Math.max(wallH * 0.82, wallH - rimThickness * 0.55)),
+        new THREE.Vector2(0.95, wallH),
+        new THREE.Vector2(0.87, wallH),
+        new THREE.Vector2(0.82, Math.max(baseFloorY + 0.01, wallH - rimThickness * 0.65)),
+        new THREE.Vector2(0.79, wallH * 0.55),
+        new THREE.Vector2(0.72, baseFloorY + 0.008),
+        new THREE.Vector2(0, baseFloorY),
+      ];
+      const basketGeom = new THREE.LatheGeometry(pts, 32);
+      basketGeom.scale(rx, 1, rz);
+      clampGeomBottomY(basketGeom, 0);
+      const basketMesh = new THREE.Mesh(basketGeom, primaryMat);
+      basketMesh.castShadow = true;
+      basketMesh.receiveShadow = true;
+      g.add(basketMesh);
+
+      // Cordons tressés discrets sur la paroi extérieure (relief anti-Z-fighting, Y exact)
+      const localTubeR = braidT / Math.max(0.08, Math.min(rx, rz));
+      [0.34, 0.58, 0.82].forEach((f) => {
+        const yRing = wallH * f;
+        const scaleR = f < 0.45 ? 0.885 : f < 0.70 ? 0.945 : 0.978;
+        const ringGeom = new THREE.TorusGeometry(1.0, localTubeR, 8, 32);
+        ringGeom.rotateX(Math.PI / 2);
+        ringGeom.scale(
+          (rx * scaleR) / (1 + localTubeR * 0.35),
+          braidT / localTubeR,
+          (rz * scaleR) / (1 + localTubeR * 0.35)
+        );
+        const ring = new THREE.Mesh(ringGeom, primaryMat);
+        ring.position.y = Math.min(wallH - braidT, Math.max(braidT, yRing));
+        ring.castShadow = true;
+        ring.receiveShadow = true;
+        g.add(ring);
+      });
+
+      // Coussin ovale crème bien rebondi niché à l'intérieur du panier
+      const cushRx = rx * 0.72;
+      const cushRz = rz * 0.70;
+      const cushTopY = Math.min(wallH * 0.78, Math.max(baseFloorY + 0.03, wallH * 0.72));
+      const cushRy = Math.max(0.018, (cushTopY - baseFloorY) * 0.56);
+      const cushCenterY = baseFloorY + cushRy * 0.76;
+      const cushGeom = new THREE.SphereGeometry(1, 24, 14);
+      cushGeom.scale(cushRx, cushRy, cushRz);
+      cushGeom.translate(0, cushCenterY, 0);
+      clampGeomBottomY(cushGeom, baseFloorY + 0.002);
+      const cushMesh = new THREE.Mesh(cushGeom, MAT.clayNeutral);
+      cushMesh.castShadow = true;
+      cushMesh.receiveShadow = true;
+      g.add(cushMesh);
+
+      return g;
+    }
+  },
+
+  guitare_electrique: {
+    type: 'guitare_electrique',
+    name: 'Guitare électrique',
+    category: 'salon',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.38, h: 1.04, d: 0.34 },
+    defaultColor: 'guitarDarkGreen',
+    desc: 'Guitare électrique type S double pan coupé (configuration HSS, pickguard clair, manche érable torréfié) sur trépied en A noir.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const tubeR = Math.max(0.007, Math.min(0.012, w * 0.032, d * 0.036));
+      const rearFootZ = -d * 0.43;
+      const frontFootZ = d * 0.34;
+      const legSpreadX = Math.min(w * 0.40, 0.16);
+      const pivotY = h * 0.31;
+      const pivotZ = -d * 0.08;
+      const cradleY = h * 0.075;
+      const cradleFrontZ = d * 0.24;
+
+      // Support en A noir posé au sol (y = 0)
+      [-1, 1].forEach((side) => {
+        const sx = side * legSpreadX;
+        const innerX = side * (legSpreadX * 0.56);
+        // Pied avant incliné
+        addStrut(g, new THREE.Vector3(innerX, pivotY, pivotZ), new THREE.Vector3(sx, tubeR, frontFootZ), tubeR, MAT.blackMetal);
+        // Pied arrière incliné
+        addStrut(g, new THREE.Vector3(innerX, pivotY, pivotZ), new THREE.Vector3(sx, tubeR, rearFootZ), tubeR, MAT.blackMetal);
+        // Bras berceau avant pour la base de la guitare
+        addStrut(g, new THREE.Vector3(sx * 0.90, cradleY + tubeR, -d * 0.06), new THREE.Vector3(sx * 0.90, cradleY + tubeR * 1.4, cradleFrontZ), tubeR * 0.88, MAT.charcoal);
+        // Embouts caoutchouc
+        g.add(cyl(tubeR * 1.3, tubeR * 1.3, tubeR * 2, 10, sx, tubeR, frontFootZ, MAT.charcoal));
+        g.add(cyl(tubeR * 1.3, tubeR * 1.3, tubeR * 2, 10, sx, tubeR, rearFootZ, MAT.charcoal));
+        g.add(cyl(tubeR * 1.05, tubeR * 1.05, 0.022, 10, sx * 0.90, cradleY + tubeR * 2.2, cradleFrontZ, MAT.charcoal));
+      });
+      // Traverses horizontales du trépied en A
+      addStrut(g, new THREE.Vector3(-legSpreadX * 0.56, pivotY, pivotZ), new THREE.Vector3(legSpreadX * 0.56, pivotY, pivotZ), tubeR * 0.95, MAT.blackMetal);
+      addStrut(g, new THREE.Vector3(-legSpreadX * 0.9, cradleY + tubeR, -d * 0.04), new THREE.Vector3(legSpreadX * 0.9, cradleY + tubeR, -d * 0.04), tubeR * 0.90, MAT.blackMetal);
+
+      // Sous-groupe guitare électrique incliné légèrement vers l'arrière sur le stand
+      const guitar = new THREE.Group();
+      guitar.position.set(0, h * 0.088, 0.025);
+      guitar.rotation.x = -0.13;
+
+      const bodyH = h * 0.43;
+      const bodyW = Math.min(w * 0.92, bodyH * 0.75);
+      const bodyD = Math.min(d * 0.16, 0.048);
+
+      // Silhouette double pan coupé type Stratocaster / S-style (corne gauche plus haute)
+      const bodyShape = new THREE.Shape();
+      bodyShape.moveTo(0, 0);
+      bodyShape.bezierCurveTo(bodyW * 0.34, 0, bodyW * 0.50, bodyH * 0.12, bodyW * 0.48, bodyH * 0.31);
+      bodyShape.bezierCurveTo(bodyW * 0.46, bodyH * 0.46, bodyW * 0.30, bodyH * 0.53, bodyW * 0.28, bodyH * 0.62);
+      bodyShape.bezierCurveTo(bodyW * 0.26, bodyH * 0.70, bodyW * 0.39, bodyH * 0.78, bodyW * 0.37, bodyH * 0.87);
+      bodyShape.bezierCurveTo(bodyW * 0.34, bodyH * 0.93, bodyW * 0.24, bodyH * 0.90, bodyW * 0.20, bodyH * 0.80);
+      bodyShape.bezierCurveTo(bodyW * 0.16, bodyH * 0.72, bodyW * 0.11, bodyH * 0.76, bodyW * 0.09, bodyH * 0.85);
+      bodyShape.lineTo(-bodyW * 0.09, bodyH * 0.85);
+      bodyShape.bezierCurveTo(-bodyW * 0.11, bodyH * 0.77, -bodyW * 0.18, bodyH * 0.76, -bodyW * 0.21, bodyH * 0.85);
+      bodyShape.bezierCurveTo(-bodyW * 0.25, bodyH * 0.99, -bodyW * 0.35, bodyH * 1.02, -bodyW * 0.39, bodyH * 0.92);
+      bodyShape.bezierCurveTo(-bodyW * 0.43, bodyH * 0.80, -bodyW * 0.31, bodyH * 0.70, -bodyW * 0.30, bodyH * 0.61);
+      bodyShape.bezierCurveTo(-bodyW * 0.29, bodyH * 0.51, -bodyW * 0.49, bodyH * 0.45, -bodyW * 0.50, bodyH * 0.28);
+      bodyShape.bezierCurveTo(-bodyW * 0.50, bodyH * 0.10, -bodyW * 0.34, 0, 0, 0);
+
+      // Filet bois naturel périphérique légèrement en retrait derrière la table avant
+      const edgeGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyD * 0.92,
+        bevelEnabled: false,
+        curveSegments: 16,
+      });
+      edgeGeom.translate(0, 0, -bodyD / 2 + 0.001);
+      edgeGeom.scale(1.018, 1.010, 1);
+      guitar.add(new THREE.Mesh(edgeGeom, MAT.mediumOak));
+
+      // Corps principal piloté par primaryMat (bois flammé vert sombre par défaut)
+      const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyD,
+        bevelEnabled: false,
+        curveSegments: 18,
+      });
+      bodyGeom.translate(0, 0, -bodyD / 2);
+      const posAttr = bodyGeom.attributes.position;
+      const uvAttr = bodyGeom.attributes.uv;
+      for (let i = 0; i < posAttr.count; i++) {
+        uvAttr.setXY(i, (posAttr.getX(i) + bodyW / 2) / bodyW, posAttr.getY(i) / bodyH);
+      }
+      uvAttr.needsUpdate = true;
+      const bodyMesh = new THREE.Mesh(bodyGeom, primaryMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      guitar.add(bodyMesh);
+
+      const frontZ = bodyD / 2;
+
+      // Pickguard nacré crème type Stratocaster
+      const pgShape = new THREE.Shape();
+      pgShape.moveTo(-bodyW * 0.13, bodyH * 0.78);
+      pgShape.lineTo(bodyW * 0.14, bodyH * 0.78);
+      pgShape.bezierCurveTo(bodyW * 0.25, bodyH * 0.74, bodyW * 0.26, bodyH * 0.56, bodyW * 0.29, bodyH * 0.43);
+      pgShape.bezierCurveTo(bodyW * 0.34, bodyH * 0.25, bodyW * 0.26, bodyH * 0.16, bodyW * 0.14, bodyH * 0.17);
+      pgShape.bezierCurveTo(bodyW * 0.06, bodyH * 0.18, bodyW * 0.05, bodyH * 0.30, 0, bodyH * 0.30);
+      pgShape.bezierCurveTo(-bodyW * 0.14, bodyH * 0.30, -bodyW * 0.24, bodyH * 0.42, -bodyW * 0.22, bodyH * 0.62);
+      pgShape.bezierCurveTo(-bodyW * 0.21, bodyH * 0.74, -bodyW * 0.17, bodyH * 0.78, -bodyW * 0.13, bodyH * 0.78);
+      const pgMesh = new THREE.Mesh(new THREE.ShapeGeometry(pgShape, 14), MAT.clayNeutral);
+      pgMesh.position.set(0, 0, frontZ + 0.003);
+      guitar.add(pgMesh);
+
+      // Chevalet vibrato chromé + tige vibrato
+      const bridgeY = bodyH * 0.24;
+      const bridgeW = bodyW * 0.24;
+      guitar.add(box(-bridgeW / 2, bridgeW / 2, bridgeY - 0.022, bridgeY + 0.018, frontZ + 0.002, frontZ + 0.012, MAT.chrome));
+      addStrut(
+        guitar,
+        new THREE.Vector3(bridgeW * 0.42, bridgeY, frontZ + 0.014),
+        new THREE.Vector3(bridgeW * 0.56, bridgeY + bodyH * 0.24, frontZ + 0.032),
+        0.0022,
+        MAT.chrome,
+        6
+      );
+
+      // Configuration micros HSS (2 simples bobinages crème + 1 humbucker double zébré)
+      const scW = bodyW * 0.22;
+      const scH = bodyH * 0.042;
+      guitar.add(box(-scW / 2, scW / 2, bodyH * 0.62, bodyH * 0.62 + scH, frontZ + 0.004, frontZ + 0.010, MAT.wallInt));
+      guitar.add(box(-scW / 2, scW / 2, bodyH * 0.48, bodyH * 0.48 + scH, frontZ + 0.004, frontZ + 0.010, MAT.wallInt));
+      // Humbucker chevalet (bobine crème + bobine noire)
+      const hbY = bodyH * 0.35;
+      guitar.add(box(-scW / 2, scW / 2, hbY + scH * 0.85, hbY + scH * 1.65, frontZ + 0.004, frontZ + 0.011, MAT.wallInt));
+      guitar.add(box(-scW / 2, scW / 2, hbY, hbY + scH * 0.80, frontZ + 0.004, frontZ + 0.011, MAT.blackMetal));
+
+      // 3 potentiomètres crème + sélecteur 5 positions
+      [
+        [bodyW * 0.14, bodyH * 0.29],
+        [bodyW * 0.19, bodyH * 0.23],
+        [bodyW * 0.23, bodyH * 0.17],
+      ].forEach(([kx, ky]) => {
+        const knob = cyl(0.009, 0.010, 0.010, 12, kx, ky, frontZ + 0.008, MAT.wallInt);
+        knob.rotation.x = Math.PI / 2;
+        guitar.add(knob);
+      });
+      guitar.add(box(bodyW * 0.13, bodyW * 0.16, bodyH * 0.36, bodyH * 0.41, frontZ + 0.004, frontZ + 0.014, MAT.wallInt));
+
+      // Manche et touche érable torréfié + repères ronds + sillet
+      const neckBotY = bodyH * 0.78;
+      const neckTopY = h * 0.73;
+      const neckW = Math.min(0.044, bodyW * 0.135);
+      const neckD = Math.min(0.022, bodyD * 0.48);
+      guitar.add(box(-neckW / 2, neckW / 2, neckBotY, neckTopY, frontZ - neckD, frontZ + 0.002, MAT.mediumOak));
+      guitar.add(box(-neckW / 2, neckW / 2, neckBotY, neckTopY, frontZ + 0.002, frontZ + 0.008, MAT.mediumOak));
+      guitar.add(box(-neckW / 2, neckW / 2, neckTopY - 0.005, neckTopY + 0.002, frontZ + 0.008, frontZ + 0.013, MAT.wallInt));
+
+      // Repères clairs sur la touche
+      [0.14, 0.28, 0.42, 0.56, 0.70, 0.84].forEach((t) => {
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.003, 10), MAT.wallInt);
+        dot.position.set(0, neckBotY + (neckTopY - neckBotY) * t, frontZ + 0.009);
+        guitar.add(dot);
+      });
+
+      // 6 cordes métalliques fines du chevalet au sillet
+      for (let i = 0; i < 6; i++) {
+        const sBotX = -bridgeW * 0.38 + (i / 5) * (bridgeW * 0.76);
+        const sTopX = -neckW * 0.38 + (i / 5) * (neckW * 0.76);
+        addStrut(
+          guitar,
+          new THREE.Vector3(sBotX, bridgeY + 0.008, frontZ + 0.013),
+          new THREE.Vector3(sTopX, neckTopY, frontZ + 0.012),
+          0.0012,
+          MAT.silver,
+          6
+        );
+      }
+
+      // Tête érable torréfié 6 mécaniques en ligne chromées
+      const head = new THREE.Group();
+      head.position.set(0, neckTopY, frontZ - 0.002);
+      const headH = Math.max(0.08, h * 0.14);
+      const headW = Math.min(0.068, bodyW * 0.20);
+      const headShape = new THREE.Shape();
+      headShape.moveTo(-neckW / 2, 0);
+      headShape.lineTo(neckW / 2, 0);
+      headShape.bezierCurveTo(headW * 0.55, headH * 0.25, headW * 0.48, headH * 0.82, headW * 0.22, headH);
+      headShape.bezierCurveTo(0, headH * 1.05, -headW * 0.42, headH * 0.96, -headW * 0.46, headH * 0.78);
+      headShape.lineTo(-neckW / 2, 0);
+      const headGeom = new THREE.ExtrudeGeometry(headShape, { depth: 0.014, bevelEnabled: false, curveSegments: 10 });
+      headGeom.translate(0, 0, -0.009);
+      const headMesh = new THREE.Mesh(headGeom, MAT.mediumOak);
+      headMesh.castShadow = true;
+      head.add(headMesh);
+
+      for (let i = 0; i < 6; i++) {
+        const py = headH * (0.16 + i * 0.135);
+        const postX = -neckW * 0.26 - (i / 5) * (headW * 0.12);
+        const post = cyl(0.0032, 0.0032, 0.014, 8, postX, py, 0.009, MAT.chrome);
+        post.rotation.x = Math.PI / 2;
+        head.add(post);
+        const pegStem = cyl(0.0022, 0.0022, 0.016, 8, postX - 0.018, py, -0.002, MAT.chrome);
+        pegStem.rotation.z = Math.PI / 2;
+        head.add(pegStem);
+        head.add(box(postX - 0.032, postX - 0.023, py - 0.006, py + 0.006, -0.008, 0.004, MAT.chrome));
+      }
+
+      guitar.add(head);
+      g.add(guitar);
+      return g;
+    }
+  },
+
+  miroir_wc: {
+    type: 'miroir_wc',
+    name: 'Miroir des toilettes',
+    category: 'wc',
+    layer: 'furniture',
+    defaultY: 1.15,
+    defaultDims: { w: 0.48, h: 0.68, d: 0.04 },
+    defaultColor: 'blackMetal',
+    desc: 'Miroir rond cerclé de noir mat suspendu par une sangle en V à un patère mural rond.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const mirDiam = Math.min(w, h * 0.72);
+      const mirR = Math.max(0.04, mirDiam / 2);
+      const frameT = Math.max(0.008, Math.min(0.018, mirR * 0.08));
+      const frameD = Math.max(0.014, Math.min(d * 0.72, 0.026));
+      const backZ = -d / 2;
+      const centerY = mirR;
+
+      // Cadre rond extérieur creux piloté par primaryMat
+      const frameShape = new THREE.Shape();
+      frameShape.absarc(0, 0, mirR, 0, Math.PI * 2, false);
+      const innerHole = new THREE.Path();
+      innerHole.absarc(0, 0, Math.max(0.02, mirR - frameT), 0, Math.PI * 2, true);
+      frameShape.holes.push(innerHole);
+      const frameGeom = new THREE.ExtrudeGeometry(frameShape, {
+        depth: frameD,
+        bevelEnabled: false,
+        curveSegments: 36,
+      });
+      frameGeom.translate(0, centerY, backZ);
+      const frameMesh = new THREE.Mesh(frameGeom, primaryMat);
+      frameMesh.castShadow = true;
+      frameMesh.receiveShadow = true;
+      g.add(frameMesh);
+
+      // Fond plein sombre derrière le miroir
+      const innerR = Math.max(0.02, mirR - frameT - 0.001);
+      const backing = cyl(innerR, innerR, 0.006, 36, 0, centerY, backZ + 0.005, MAT.charcoal);
+      backing.rotation.x = Math.PI / 2;
+      g.add(backing);
+
+      // Surface miroir décalée vers +Z de quelques millimètres (anti Z-fighting)
+      const mirrorDisc = cyl(innerR, innerR, 0.004, 36, 0, centerY, backZ + Math.max(0.014, frameD - 0.005), MAT.mirror);
+      mirrorDisc.rotation.x = Math.PI / 2;
+      g.add(mirrorDisc);
+
+      // Bouton mural rond en haut
+      const pegR = Math.max(0.012, Math.min(0.026, mirR * 0.12, (h - mirDiam) * 0.25));
+      const pegY = h - pegR;
+      const pegD = Math.max(0.018, Math.min(d, 0.036));
+      const peg = cyl(pegR, pegR, pegD, 20, 0, pegY, backZ + pegD / 2, primaryMat);
+      peg.rotation.x = Math.PI / 2;
+      g.add(peg);
+
+      // Sangle noire en V inversé reliant les 2 côtés du miroir au bouton mural
+      const strapR = Math.max(0.004, Math.min(0.008, frameT * 0.45));
+      const strapZ = backZ + frameD * 0.50;
+      const pegAnchorZ = backZ + Math.min(pegD * 0.65, frameD * 0.65);
+      [-1, 1].forEach((side) => {
+        const lugX = side * (mirR + strapR * 0.4);
+        const lugY = centerY + mirR * 0.26;
+        // Patte latérale de maintien de la sangle sur le cadre
+        g.add(box(
+          side > 0 ? mirR - frameT * 0.4 : -mirR - strapR * 1.4,
+          side > 0 ? mirR + strapR * 1.4 : -mirR + frameT * 0.4,
+          lugY - 0.012,
+          lugY + 0.012,
+          strapZ - strapR * 1.1,
+          strapZ + strapR * 1.1,
+          primaryMat
+        ));
+        addStrut(
+          g,
+          new THREE.Vector3(lugX, lugY, strapZ),
+          new THREE.Vector3(side * pegR * 0.35, pegY, pegAnchorZ),
+          strapR,
+          primaryMat,
+          8
+        );
+      });
+
+      return g;
+    }
+  },
+
+  table_repasser: {
+    type: 'table_repasser',
+    name: 'Table à repasser',
+    category: 'chambres',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 1.48, h: 0.88, d: 0.40 },
+    defaultColor: 'wallInt',
+    desc: 'Table à repasser ouverte à plateau fuselé avec housse claire, repose-fer métallique et piètement croisé en X blanc.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const restLen = Math.min(0.28, w * 0.21);
+      const boardLeft = -w / 2 + restLen;
+      const boardRight = w / 2;
+      const boardLen = Math.max(0.25, boardRight - boardLeft);
+      const coverH = Math.max(0.022, Math.min(0.036, h * 0.055));
+      const meshT = Math.max(0.008, Math.min(0.014, h * 0.02));
+      const boardBotY = h - coverH;
+      const hw = d / 2;
+
+      // Plateau fuselé (arrondi large côté repose-fer -X, pointe arrondie côté +X)
+      const deckShape = new THREE.Shape();
+      const heelR = Math.min(hw * 0.45, boardLen * 0.14);
+      const noseX = boardRight - Math.min(hw * 0.85, boardLen * 0.28);
+      deckShape.moveTo(boardLeft + heelR, -hw);
+      deckShape.lineTo(noseX, -hw * 0.94);
+      deckShape.bezierCurveTo(
+        boardRight - boardLen * 0.06, -hw * 0.82,
+        boardRight, -hw * 0.36,
+        boardRight, 0
+      );
+      deckShape.bezierCurveTo(
+        boardRight, hw * 0.36,
+        boardRight - boardLen * 0.06, hw * 0.82,
+        noseX, hw * 0.94
+      );
+      deckShape.lineTo(boardLeft + heelR, hw);
+      deckShape.quadraticCurveTo(boardLeft, hw, boardLeft, hw - heelR);
+      deckShape.lineTo(boardLeft, -hw + heelR);
+      deckShape.quadraticCurveTo(boardLeft, -hw, boardLeft + heelR, -hw);
+
+      // Housse rembourrée pilotée par primaryMat
+      const coverGeom = new THREE.ExtrudeGeometry(deckShape, {
+        depth: coverH - 0.004,
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 2,
+        curveSegments: 14,
+      });
+      coverGeom.rotateX(Math.PI / 2);
+      coverGeom.translate(0, h - 0.002, 0);
+      const coverMesh = new THREE.Mesh(coverGeom, primaryMat);
+      coverMesh.castShadow = true;
+      coverMesh.receiveShadow = true;
+      g.add(coverMesh);
+
+      // Grille métallique sous le plateau (décalée de 2 mm sous la housse)
+      const meshGeom = new THREE.ExtrudeGeometry(deckShape, {
+        depth: meshT,
+        bevelEnabled: false,
+        curveSegments: 12,
+      });
+      meshGeom.rotateX(Math.PI / 2);
+      meshGeom.scale(0.97, 1, 0.92);
+      meshGeom.translate(0, boardBotY - 0.002, 0);
+      const meshPlate = new THREE.Mesh(meshGeom, MAT.rearFurniture);
+      meshPlate.castShadow = true;
+      meshPlate.receiveShadow = true;
+      g.add(meshPlate);
+
+      // Repose-fer métallique ovale côté -X
+      const restCenterX = -w / 2 + restLen * 0.50;
+      const restRx = Math.max(0.04, restLen * 0.46);
+      const restRz = Math.max(0.06, d * 0.42);
+      const restY = boardBotY - meshT * 0.5;
+      const railR = Math.max(0.005, Math.min(0.008, d * 0.024));
+      const loopLocalR = railR / Math.max(0.04, Math.min(restRx, restRz));
+      const loopGeom = new THREE.TorusGeometry(1.0, loopLocalR, 8, 24);
+      loopGeom.rotateX(Math.PI / 2);
+      loopGeom.scale(
+        restRx / (1 + loopLocalR),
+        railR / loopLocalR,
+        restRz / (1 + loopLocalR)
+      );
+      const loopMesh = new THREE.Mesh(loopGeom, MAT.whiteFrame);
+      loopMesh.position.set(restCenterX, restY, 0);
+      loopMesh.castShadow = true;
+      g.add(loopMesh);
+      // 2 patins repose-fer blancs intérieurs + barres de liaison au plateau
+      [-restRz * 0.42, restRz * 0.42].forEach((pz) => {
+        const pad = cyl(restRx * 0.42, restRx * 0.42, 0.006, 14, restCenterX, restY - 0.002, pz, MAT.whiteFrame);
+        pad.scale.set(1.1, 1, 0.72);
+        g.add(pad);
+        addStrut(g, new THREE.Vector3(restCenterX, restY - 0.004, pz), new THREE.Vector3(boardLeft + 0.04, restY - 0.004, pz), railR * 0.85, MAT.whiteFrame, 8);
+      });
+
+      // Piètement tubulaire croisé en X blanc
+      const legR = Math.max(0.009, Math.min(0.015, d * 0.04, h * 0.02));
+      const underY = boardBotY - meshT - 0.004;
+      const leftTopX = boardLeft + boardLen * 0.14;
+      const rightTopX = boardLeft + boardLen * 0.78;
+      const leftFootX = boardLeft + boardLen * 0.10;
+      const rightFootX = boardLeft + boardLen * 0.84;
+      const footY = legR;
+      const footHalfZ = Math.max(0.08, hw * 0.88);
+
+      // Rails longitudinaux sous le plateau
+      [-hw * 0.24, hw * 0.24].forEach((rz) => {
+        addStrut(g, new THREE.Vector3(leftTopX - 0.04, underY - legR, rz), new THREE.Vector3(rightTopX + 0.04, underY - legR, rz), legR * 0.72, MAT.rearFurniture, 8);
+      });
+
+      // Paire de jambes croisées (légèrement décalées en Z pour zéro Z-fighting au croisement)
+      addStrut(g, new THREE.Vector3(leftTopX, underY - legR, -hw * 0.22), new THREE.Vector3(rightFootX, footY, -hw * 0.22), legR, MAT.whiteFrame);
+      addStrut(g, new THREE.Vector3(leftTopX, underY - legR, hw * 0.22), new THREE.Vector3(rightFootX, footY, hw * 0.22), legR, MAT.whiteFrame);
+
+      addStrut(g, new THREE.Vector3(rightTopX, underY - legR, -hw * 0.10), new THREE.Vector3(leftFootX, footY, -hw * 0.10), legR, MAT.whiteFrame);
+      addStrut(g, new THREE.Vector3(rightTopX, underY - legR, hw * 0.10), new THREE.Vector3(leftFootX, footY, hw * 0.10), legR, MAT.whiteFrame);
+
+      // Axe pivot central au croisement du X
+      const pivotX = (leftTopX + rightTopX) * 0.5;
+      const pivotY = (underY + footY) * 0.5 - legR * 0.5;
+      const axle = cyl(legR * 0.55, legR * 0.55, hw * 0.62, 10, pivotX, pivotY, 0, MAT.silver);
+      axle.rotation.x = Math.PI / 2;
+      g.add(axle);
+
+      // Barres stabilisatrices en T au sol avec embouts gris antidérapants
+      [leftFootX, rightFootX].forEach((fx) => {
+        const footBar = cyl(legR * 1.05, legR * 1.05, footHalfZ * 2, 10, fx, footY, 0, MAT.whiteFrame);
+        footBar.rotation.x = Math.PI / 2;
+        g.add(footBar);
+        [-footHalfZ, footHalfZ].forEach((fz) => {
+          const cap = cyl(legR * 1.25, legR * 1.25, 0.026, 10, fx, footY, fz - Math.sign(fz) * 0.012, MAT.sofaGray);
+          cap.rotation.x = Math.PI / 2;
+          g.add(cap);
+        });
+      });
+
+      return g;
+    }
+  },
+
+  derouleur_pq: {
+    type: 'derouleur_pq',
+    name: 'Dérouleur papier toilette',
+    category: 'wc',
+    layer: 'furniture',
+    defaultY: 0.70,
+    defaultDims: { w: 0.17, h: 0.11, d: 0.12 },
+    defaultColor: 'blackMetal',
+    desc: 'Support mural en L noir mat minimaliste avec rouleau de papier toilette blanc.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const plateT = Math.max(0.005, Math.min(0.010, d * 0.10));
+      const plateW = Math.max(0.016, Math.min(0.028, w * 0.18));
+      const armT = Math.max(0.008, Math.min(0.014, h * 0.16));
+      const barY = h * 0.50;
+      const barZ = Math.max(-d / 2 + plateT + armT, d * 0.08);
+      const leftX = -w / 2;
+
+      // Platine murale verticale fixée à z = -d/2
+      g.add(box(leftX, leftX + plateW, barY - h * 0.24, barY + h * 0.24, -d / 2, -d / 2 + plateT, primaryMat));
+
+      // Bras horizontal d'écartement vers +Z
+      g.add(box(leftX, leftX + armT, barY - armT * 0.65, barY + armT * 0.65, -d / 2 + plateT, barZ + armT * 0.5, primaryMat));
+
+      // Tige horizontale porte-rouleau vers +X + petit arrêt vertical au bout
+      const barEndX = w / 2;
+      const stopT = Math.max(0.005, Math.min(0.010, w * 0.06));
+      g.add(box(leftX + armT, barEndX - stopT, barY - armT * 0.55, barY + armT * 0.55, barZ - armT * 0.5, barZ + armT * 0.5, primaryMat));
+      g.add(box(barEndX - stopT, barEndX, barY - armT * 0.55, barY + armT * 1.9, barZ - armT * 0.5, barZ + armT * 0.5, primaryMat));
+
+      // Rouleau de papier toilette blanc creux enfilé sur la barre
+      const rollW = Math.max(0.04, Math.min(0.11, w - armT - stopT - 0.024));
+      const rollX1 = leftX + armT + (w - armT - stopT - rollW) * 0.5;
+      const rollR = Math.max(0.018, Math.min(h * 0.48, d / 2 - Math.abs(barZ)));
+      const coreOuterR = Math.max(0.010, rollR * 0.38);
+      const coreInnerR = Math.max(0.006, coreOuterR * 0.84);
+
+      const paperShape = new THREE.Shape();
+      paperShape.absarc(0, 0, rollR, 0, Math.PI * 2, false);
+      const paperHole = new THREE.Path();
+      paperHole.absarc(0, 0, coreOuterR, 0, Math.PI * 2, true);
+      paperShape.holes.push(paperHole);
+      const paperGeom = new THREE.ExtrudeGeometry(paperShape, {
+        depth: rollW,
+        bevelEnabled: false,
+        curveSegments: 24,
+      });
+      paperGeom.rotateY(Math.PI / 2);
+      paperGeom.translate(rollX1, barY, barZ);
+      const paperMesh = new THREE.Mesh(paperGeom, MAT.ceramicWhite);
+      paperMesh.castShadow = true;
+      paperMesh.receiveShadow = true;
+      g.add(paperMesh);
+
+      // Tube intérieur cartonné légèrement en retrait (anti Z-fighting)
+      const coreShape = new THREE.Shape();
+      coreShape.absarc(0, 0, coreOuterR - 0.0005, 0, Math.PI * 2, false);
+      const coreHole = new THREE.Path();
+      coreHole.absarc(0, 0, coreInnerR, 0, Math.PI * 2, true);
+      coreShape.holes.push(coreHole);
+      const coreGeom = new THREE.ExtrudeGeometry(coreShape, {
+        depth: rollW + 0.002,
+        bevelEnabled: false,
+        curveSegments: 20,
+      });
+      coreGeom.rotateY(Math.PI / 2);
+      coreGeom.translate(rollX1 - 0.001, barY, barZ);
+      g.add(new THREE.Mesh(coreGeom, MAT.mediumOak));
+
+      return g;
+    }
+  },
+
+  brosse_wc: {
+    type: 'brosse_wc',
+    name: 'Balai de toilette',
+    category: 'wc',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.11, h: 0.40, d: 0.11 },
+    defaultColor: 'lightOak',
+    desc: 'Pot cylindrique creux en bois naturel avec balai et manche noir mat.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const outerR = Math.min(w, d) / 2;
+      const cupH = Math.max(0.06, Math.min(h * 0.42, 0.18));
+      const wallT = Math.max(0.008, outerR * 0.18);
+      const innerR = Math.max(0.014, outerR - wallT);
+      const innerFloorY = Math.max(0.012, cupH * 0.12);
+
+      // Pot cylindrique creux en bois piloté par primaryMat
+      const cupPts: THREE.Vector2[] = [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(outerR * 0.94, 0),
+        new THREE.Vector2(outerR, 0.006),
+        new THREE.Vector2(outerR, cupH - 0.005),
+        new THREE.Vector2(outerR - wallT * 0.25, cupH),
+        new THREE.Vector2(innerR + wallT * 0.2, cupH),
+        new THREE.Vector2(innerR, cupH - 0.006),
+        new THREE.Vector2(innerR, innerFloorY + 0.004),
+        new THREE.Vector2(0, innerFloorY),
+      ];
+      const cupGeom = new THREE.LatheGeometry(cupPts, 28);
+      clampGeomBottomY(cupGeom, 0);
+      const cupMesh = new THREE.Mesh(cupGeom, primaryMat);
+      cupMesh.castShadow = true;
+      cupMesh.receiveShadow = true;
+      g.add(cupMesh);
+
+      // Fond intérieur sombre (décalé de 2 mm)
+      g.add(cyl(innerR - 0.001, innerR - 0.001, 0.004, 20, 0, innerFloorY + 0.003, 0, MAT.charcoal));
+
+      // Tête brosse noire logée dans le pot
+      const brushH = Math.max(0.03, (cupH - innerFloorY) * 0.72);
+      g.add(cyl(innerR * 0.78, innerR * 0.84, brushH, 16, 0, innerFloorY + 0.008 + brushH / 2, 0, MAT.charcoal));
+
+      // Manche cylindrique vertical noir mat + embout arrondi plafonné à h
+      const handleR = Math.max(0.006, Math.min(0.011, outerR * 0.20));
+      const handleBotY = innerFloorY + 0.02;
+      const handleTopY = Math.max(handleBotY + 0.04, h - handleR);
+      g.add(cyl(handleR, handleR * 0.92, handleTopY - handleBotY, 16, 0, (handleBotY + handleTopY) / 2, 0, MAT.blackMetal));
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(handleR, 12, 8), MAT.blackMetal);
+      cap.position.set(0, handleTopY, 0);
+      cap.castShadow = true;
+      g.add(cap);
+
+      return g;
+    }
+  },
+
+  poubelle_wc: {
+    type: 'poubelle_wc',
+    name: 'Poubelle de toilette',
+    category: 'wc',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.19, h: 0.25, d: 0.24 },
+    defaultColor: 'blackMetal',
+    desc: 'Petite poubelle carrée à coins arrondis noir mat avec couvercle en bois naturel et pédale avant inox.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const pedalD = Math.min(0.045, d * 0.22);
+      const bodyD = Math.max(0.06, d - pedalD);
+      const bodyCenterZ = -d / 2 + bodyD / 2;
+      const cornerR = Math.min(0.036, w * 0.24, bodyD * 0.24);
+      const lidH = Math.max(0.016, Math.min(0.024, h * 0.10));
+      const collarH = 0.005;
+      const bodyH = Math.max(0.05, h - lidH - collarH);
+
+      // Corps arrondi noir mat piloté par primaryMat
+      const bodyShape = createRoundedRectShape(w, bodyD, cornerR);
+      const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyH,
+        bevelEnabled: false,
+        curveSegments: 12,
+      });
+      bodyGeom.rotateX(-Math.PI / 2);
+      bodyGeom.translate(0, 0, bodyCenterZ);
+      const bodyMesh = new THREE.Mesh(bodyGeom, primaryMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      g.add(bodyMesh);
+
+      // Fine collerette sombre en retrait sous le couvercle (zéro Z-fighting)
+      const collarShape = createRoundedRectShape(w * 0.90, bodyD * 0.90, cornerR * 0.9);
+      const collarGeom = new THREE.ExtrudeGeometry(collarShape, {
+        depth: collarH + 0.002,
+        bevelEnabled: false,
+        curveSegments: 10,
+      });
+      collarGeom.rotateX(-Math.PI / 2);
+      collarGeom.translate(0, bodyH - 0.001, bodyCenterZ);
+      g.add(new THREE.Mesh(collarGeom, MAT.charcoal));
+
+      // Couvercle bois naturel / bambou chanfreiné
+      const lidShape = createRoundedRectShape(w * 0.98, bodyD * 0.98, cornerR);
+      const lidGeom = new THREE.ExtrudeGeometry(lidShape, {
+        depth: Math.max(0.006, lidH - 0.004),
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 2,
+        curveSegments: 12,
+      });
+      lidGeom.rotateX(-Math.PI / 2);
+      lidGeom.translate(0, bodyH + collarH + 0.002, bodyCenterZ);
+      const lidMesh = new THREE.Mesh(lidGeom, MAT.lightOak);
+      lidMesh.castShadow = true;
+      lidMesh.receiveShadow = true;
+      g.add(lidMesh);
+
+      // Pédale frontale inox en bas (+Z)
+      const pedalW = Math.min(0.072, w * 0.42);
+      const pedalFrontZ = d / 2;
+      const bodyFrontZ = bodyCenterZ + bodyD / 2;
+      g.add(box(-pedalW * 0.38, pedalW * 0.38, 0.014, 0.028, bodyFrontZ - 0.004, pedalFrontZ - 0.014, MAT.charcoal));
+      g.add(box(-pedalW / 2, pedalW / 2, 0.010, 0.032, pedalFrontZ - 0.014, pedalFrontZ, MAT.silver));
+
+      // Petite charnière arrière discrète
+      const bodyBackZ = bodyCenterZ - bodyD / 2;
+      g.add(box(-pedalW * 0.42, pedalW * 0.42, bodyH - 0.018, bodyH + collarH + lidH * 0.45, bodyBackZ - 0.006, bodyBackZ + 0.002, MAT.charcoal));
+
+      return g;
+    }
+  },
+
+  porte_serviette: {
+    type: 'porte_serviette',
+    name: 'Porte-serviette',
+    category: 'wc',
+    layer: 'furniture',
+    defaultY: 1.25,
+    defaultDims: { w: 0.42, h: 0.08, d: 0.07 },
+    defaultColor: 'lightOak',
+    desc: 'Patère porte-serviette murale en bois naturel à 4 patères rondes cerclées de noir mat.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const barD = Math.max(0.014, Math.min(0.026, d * 0.36));
+      const backZ = -d / 2;
+      const barShape = createRoundedRectShape(w, h, Math.min(0.014, h * 0.24));
+      const barGeom = new THREE.ExtrudeGeometry(barShape, {
+        depth: barD,
+        bevelEnabled: false,
+        curveSegments: 10,
+      });
+      barGeom.translate(0, h / 2, backZ);
+      const barMesh = new THREE.Mesh(barGeom, primaryMat);
+      barMesh.castShadow = true;
+      barMesh.receiveShadow = true;
+      g.add(barMesh);
+
+      // 4 patères rondes espacées régulièrement (collerette noire + pastille bois)
+      const pegCount = 4;
+      const pegR = Math.max(0.014, Math.min(h * 0.40, (w / pegCount) * 0.34));
+      const pegStemR = pegR * 0.62;
+      const collarLen = Math.max(0.016, d - barD - 0.004);
+      const stemLen = collarLen * 0.72;
+      const headLen = Math.max(0.010, collarLen - stemLen + 0.004);
+      const spanX = w - pegR * 2.5;
+      const capZ = backZ + barD + collarLen;
+
+      for (let i = 0; i < pegCount; i++) {
+        const t = pegCount > 1 ? i / (pegCount - 1) : 0.5;
+        const px = -spanX / 2 + t * spanX;
+
+        // Tige d'écartement noire
+        const stem = cyl(pegStemR, pegStemR, stemLen, 16, px, h / 2, backZ + barD + stemLen / 2, MAT.blackMetal);
+        stem.rotation.x = Math.PI / 2;
+        g.add(stem);
+
+        // Collerette circulaire noire mate
+        const collar = cyl(pegR, pegR, headLen, 20, px, h / 2, capZ - headLen / 2, MAT.blackMetal);
+        collar.rotation.x = Math.PI / 2;
+        g.add(collar);
+
+        // Face ronde bois naturel décalée de 3 mm (anti Z-fighting)
+        const faceCap = cyl(pegR * 0.78, pegR * 0.78, 0.004, 20, px, h / 2, capZ + 0.002, primaryMat);
+        faceCap.rotation.x = Math.PI / 2;
+        g.add(faceCap);
+      }
+
+      return g;
+    }
+  },
+
+  gamelles_chat: {
+    type: 'gamelles_chat',
+    name: 'Gamelles du chat',
+    category: 'cuisine',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.44, h: 0.06, d: 0.28 },
+    defaultColor: 'rearFurniture',
+    desc: 'Double gamelle inox avec eau et croquettes posée sur un tapis silicone gris clair incurvé.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const matH = Math.max(0.004, Math.min(0.008, h * 0.14));
+      const hw = w / 2;
+      const hd = d / 2;
+
+      // Tapis silicone incurvé / nuage gris clair (piloté par primaryMat)
+      const matShape = new THREE.Shape();
+      matShape.moveTo(-hw * 0.92, -hd * 0.20);
+      matShape.bezierCurveTo(-hw * 1.00, -hd * 0.85, -hw * 0.55, -hd, 0, -hd * 0.96);
+      matShape.bezierCurveTo(hw * 0.55, -hd, hw * 1.00, -hd * 0.85, hw * 0.92, -hd * 0.20);
+      matShape.bezierCurveTo(hw * 0.98, hd * 0.58, hw * 0.58, hd, 0, hd * 0.90);
+      matShape.bezierCurveTo(-hw * 0.58, hd, -hw * 0.98, hd * 0.58, -hw * 0.92, -hd * 0.20);
+      const matGeom = new THREE.ExtrudeGeometry(matShape, {
+        depth: matH,
+        bevelEnabled: false,
+        curveSegments: 16,
+      });
+      matGeom.rotateX(-Math.PI / 2);
+      clampGeomBottomY(matGeom, 0);
+      const matMesh = new THREE.Mesh(matGeom, primaryMat);
+      matMesh.castShadow = true;
+      matMesh.receiveShadow = true;
+      g.add(matMesh);
+
+      // 2 bols inox ronds creux côte à côte
+      const bowlR = Math.max(0.035, Math.min(w * 0.21, d * 0.36));
+      const bowlH = Math.max(0.025, h - matH);
+      const bowlPts: THREE.Vector2[] = [
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(bowlR * 0.72, 0),
+        new THREE.Vector2(bowlR * 0.86, bowlH * 0.72),
+        new THREE.Vector2(bowlR, bowlH),
+        new THREE.Vector2(bowlR * 0.90, bowlH),
+        new THREE.Vector2(bowlR * 0.76, bowlH * 0.68),
+        new THREE.Vector2(bowlR * 0.62, bowlH * 0.14),
+        new THREE.Vector2(0, bowlH * 0.12),
+      ];
+      const offsetX = Math.max(bowlR * 1.08, w * 0.22);
+
+      [-offsetX, offsetX].forEach((bx, idx) => {
+        const bowlGeom = new THREE.LatheGeometry(bowlPts, 24);
+        bowlGeom.translate(bx, matH, 0.01 * d);
+        const bowlMesh = new THREE.Mesh(bowlGeom, MAT.chrome);
+        bowlMesh.castShadow = true;
+        bowlMesh.receiveShadow = true;
+        g.add(bowlMesh);
+
+        if (idx === 0) {
+          // Bol gauche : eau discrète
+          const waterY = matH + bowlH * 0.62;
+          g.add(cyl(bowlR * 0.73, bowlR * 0.73, 0.004, 20, bx, waterY, 0.01 * d, MAT.poolWater));
+        } else {
+          // Bol droit : croquettes discrètes
+          const kibbleY = matH + bowlH * 0.42;
+          const moundGeom = new THREE.SphereGeometry(1, 14, 10);
+          moundGeom.scale(bowlR * 0.68, bowlH * 0.24, bowlR * 0.68);
+          moundGeom.translate(bx, kibbleY, 0.01 * d);
+          g.add(new THREE.Mesh(moundGeom, MAT.mediumOak));
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * Math.PI * 2;
+            const kr = bowlR * 0.30;
+            g.add(cyl(
+              bowlR * 0.11,
+              bowlR * 0.11,
+              bowlH * 0.14,
+              8,
+              bx + Math.cos(ang) * kr,
+              kibbleY + bowlH * 0.16,
+              0.01 * d + Math.sin(ang) * kr,
+              MAT.darkWood
+            ));
+          }
+        }
+      });
+
+      return g;
+    }
+  },
+
+  tabouret_bois: {
+    type: 'tabouret_bois',
+    name: 'Tabouret en bois',
+    category: 'cuisine',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.44, h: 0.50, d: 0.38 },
+    defaultColor: 'lightOak',
+    desc: 'Tabouret marchepied 2 marches en bois massif avec poignée découpée sur la marche haute et traverses basses.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const plankT = Math.max(0.018, Math.min(0.026, h * 0.06));
+      const legT = Math.max(0.024, Math.min(0.036, w * 0.085, d * 0.10));
+      const topD = d * 0.56;
+      const topCenterZ = -d / 2 + topD / 2;
+
+      // Marche haute rectangulaire avec poignée ovale découpée (Shape + Hole)
+      const topShape = createRoundedRectShape(w, topD, 0.008);
+      const slotW = Math.min(0.11, w * 0.28);
+      const slotD = Math.min(0.028, topD * 0.16);
+      const sr = Math.min(slotD / 2, slotW * 0.3);
+      const hole = new THREE.Path();
+      hole.moveTo(-slotW / 2 + sr, -slotD / 2);
+      hole.lineTo(slotW / 2 - sr, -slotD / 2);
+      hole.quadraticCurveTo(slotW / 2, -slotD / 2, slotW / 2, 0);
+      hole.quadraticCurveTo(slotW / 2, slotD / 2, slotW / 2 - sr, slotD / 2);
+      hole.lineTo(-slotW / 2 + sr, slotD / 2);
+      hole.quadraticCurveTo(-slotW / 2, slotD / 2, -slotW / 2, 0);
+      hole.quadraticCurveTo(-slotW / 2, -slotD / 2, -slotW / 2 + sr, -slotD / 2);
+      topShape.holes.push(hole);
+
+      const topGeom = new THREE.ExtrudeGeometry(topShape, {
+        depth: plankT,
+        bevelEnabled: false,
+        curveSegments: 10,
+      });
+      topGeom.rotateX(-Math.PI / 2);
+      topGeom.translate(0, h - plankT, topCenterZ);
+      const topMesh = new THREE.Mesh(topGeom, primaryMat);
+      topMesh.castShadow = true;
+      topMesh.receiveShadow = true;
+      g.add(topMesh);
+
+      // Pieds arrière droits en bois
+      const legInsetX = w * 0.06;
+      const rearLegZ1 = -d / 2 + d * 0.05;
+      const rearLegZ2 = rearLegZ1 + legT;
+      [-1, 1].forEach((side) => {
+        const x1 = side < 0 ? -w / 2 + legInsetX : w / 2 - legInsetX - legT;
+        const x2 = x1 + legT;
+        g.add(box(x1, x2, 0, h - plankT, rearLegZ1, rearLegZ2, primaryMat));
+      });
+
+      // Ceinture / traverse haute sous le plateau
+      const innerX1 = -w / 2 + legInsetX + legT;
+      const innerX2 = w / 2 - legInsetX - legT;
+      const apronH = Math.max(0.03, h * 0.09);
+      g.add(box(innerX1, innerX2, h - plankT - apronH, h - plankT, rearLegZ1 + 0.004, rearLegZ2 - 0.004, primaryMat));
+
+      // Marche inférieure avancée vers +Z
+      const lowerStepY = h * 0.48;
+      const stepZ1 = -d / 2 + topD * 0.80;
+      const stepZ2 = d / 2;
+      g.add(box(-w / 2, w / 2, lowerStepY - plankT, lowerStepY, stepZ1, stepZ2, primaryMat));
+
+      // Montants / flancs avant inclinés soutenant la marche inférieure et la marche haute (coupe à plat à y = 0 et sous la marche)
+      const frontLegW = Math.min(0.11, d * 0.30);
+      const frontLegZ = d / 2 - legT * 0.9 - frontLegW * 0.32;
+      const underStepY = lowerStepY - plankT;
+      [-1, 1].forEach((side) => {
+        const fx = side < 0 ? -w / 2 + legInsetX + legT * 0.5 : w / 2 - legInsetX - legT * 0.5;
+        const stileGeom = new THREE.BoxGeometry(legT, underStepY + 0.05, frontLegW);
+        stileGeom.rotateX(-0.14);
+        stileGeom.translate(fx, underStepY * 0.5, frontLegZ);
+        const sPos = stileGeom.attributes.position;
+        for (let i = 0; i < sPos.count; i++) {
+          const vy = sPos.getY(i);
+          if (vy < 0) sPos.setY(i, 0);
+          else if (vy > underStepY) sPos.setY(i, underStepY);
+          const vz = sPos.getZ(i);
+          if (vz > d / 2) sPos.setZ(i, d / 2);
+        }
+        sPos.needsUpdate = true;
+        stileGeom.computeVertexNormals();
+        const stile = new THREE.Mesh(stileGeom, primaryMat);
+        stile.castShadow = true;
+        stile.receiveShadow = true;
+        g.add(stile);
+        // Raccord montant sous le plateau haut
+        g.add(box(
+          fx - legT * 0.48,
+          fx + legT * 0.48,
+          lowerStepY,
+          h - plankT,
+          stepZ1 + 0.01,
+          stepZ1 + 0.01 + legT,
+          primaryMat
+        ));
+      });
+
+      // Croisillon / traverses basses reliant pieds arrière et pieds avant
+      const braceY = h * 0.24;
+      const braceH = Math.max(0.022, legT * 0.78);
+      const braceT = Math.max(0.018, legT * 0.65);
+      // Traverse arrière gauche-droite
+      g.add(box(innerX1, innerX2, braceY - braceH / 2, braceY + braceH / 2, rearLegZ1 + 0.005, rearLegZ1 + 0.005 + braceT, primaryMat));
+      // Traverses latérales arrière -> avant
+      [-1, 1].forEach((side) => {
+        const sx = side < 0 ? -w / 2 + legInsetX + legT * 0.5 : w / 2 - legInsetX - legT * 0.5;
+        g.add(box(sx - braceT * 0.45, sx + braceT * 0.45, braceY - braceH / 2, braceY + braceH / 2, rearLegZ2, frontLegZ - frontLegW * 0.35, primaryMat));
+      });
+      // Traverse avant horizontale entre les deux montants
+      g.add(box(innerX1, innerX2, braceY - braceH / 2, braceY + braceH / 2, frontLegZ - braceT / 2, frontLegZ + braceT / 2, primaryMat));
+
+      return g;
+    }
+  },
+
+  table_repasser_debout: {
+    type: 'table_repasser_debout',
+    name: 'Table à repasser debout',
+    category: 'chambres',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.44, h: 1.48, d: 0.14 },
+    defaultColor: 'wallInt',
+    desc: 'Table à repasser pliée posée debout contre un mur avec plateau vertical fuselé, repose-fer blanc et piètement X replié.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const hw = w * 0.44;
+      const legR = Math.max(0.008, Math.min(0.013, w * 0.03, d * 0.10));
+      const coverD = Math.max(0.020, Math.min(0.032, d * 0.25));
+      const meshD = Math.max(0.007, Math.min(0.012, d * 0.09));
+      const boardBotY = h * 0.095;
+      const boardTopY = h * 0.84;
+      const boardH = Math.max(0.30, boardTopY - boardBotY);
+
+      // Plateau vertical fuselé (talon large arrondi en haut, pointe arrondie en bas)
+      const heelR = Math.min(hw * 0.46, boardH * 0.12);
+      const shoulderY = boardBotY + Math.min(hw * 0.90, boardH * 0.28);
+      const deckShape = new THREE.Shape();
+      deckShape.moveTo(-hw + heelR, boardTopY);
+      deckShape.lineTo(hw - heelR, boardTopY);
+      deckShape.quadraticCurveTo(hw, boardTopY, hw, boardTopY - heelR);
+      deckShape.lineTo(hw * 0.94, shoulderY);
+      deckShape.bezierCurveTo(
+        hw * 0.82, boardBotY + boardH * 0.06,
+        hw * 0.36, boardBotY,
+        0, boardBotY
+      );
+      deckShape.bezierCurveTo(
+        -hw * 0.36, boardBotY,
+        -hw * 0.82, boardBotY + boardH * 0.06,
+        -hw * 0.94, shoulderY
+      );
+      deckShape.lineTo(-hw, boardTopY - heelR);
+      deckShape.quadraticCurveTo(-hw, boardTopY, -hw + heelR, boardTopY);
+
+      // Housse rembourrée avant (+Z), pilotée par primaryMat
+      const coverZ1 = Math.max(0.002, d * 0.06);
+      const coverGeom = new THREE.ExtrudeGeometry(deckShape, {
+        depth: coverD - 0.004,
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 2,
+        curveSegments: 14,
+      });
+      coverGeom.translate(0, 0, coverZ1);
+      const coverMesh = new THREE.Mesh(coverGeom, primaryMat);
+      coverMesh.castShadow = true;
+      coverMesh.receiveShadow = true;
+      g.add(coverMesh);
+
+      // Dessous grille métallique beige/ocre visible à l'arrière (-Z), légèrement retraitée
+      const meshZ1 = coverZ1 - meshD - 0.002;
+      const meshCenterY = (boardBotY + boardTopY) / 2;
+      const meshGeom = new THREE.ExtrudeGeometry(deckShape, {
+        depth: meshD,
+        bevelEnabled: false,
+        curveSegments: 12,
+      });
+      meshGeom.translate(0, -meshCenterY, 0);
+      meshGeom.scale(0.92, 0.96, 1);
+      meshGeom.translate(0, meshCenterY, meshZ1);
+      const meshPlate = new THREE.Mesh(meshGeom, MAT.pinWood);
+      meshPlate.castShadow = true;
+      meshPlate.receiveShadow = true;
+      g.add(meshPlate);
+
+      // Repose-fer ovale blanc prolongeant le haut du plateau
+      const restBottomY = boardTopY - 0.02;
+      const restTopY = h - 0.006;
+      const restCenterY = (restBottomY + restTopY) / 2;
+      const restRx = Math.max(0.055, hw * 0.88);
+      const restRy = Math.max(0.04, (restTopY - restBottomY) * 0.48);
+      const restZ = meshZ1 - legR * 0.6;
+      const loopR = Math.max(0.004, Math.min(0.007, legR * 0.68));
+      const loopLocalR = loopR / Math.max(0.04, Math.min(restRx, restRy));
+      const loopGeom = new THREE.TorusGeometry(1.0, loopLocalR, 8, 24);
+      loopGeom.scale(
+        restRx / (1 + loopLocalR),
+        restRy / (1 + loopLocalR),
+        loopR / loopLocalR
+      );
+      const loopMesh = new THREE.Mesh(loopGeom, MAT.whiteFrame);
+      loopMesh.position.set(0, restCenterY, restZ);
+      loopMesh.castShadow = true;
+      g.add(loopMesh);
+
+      [-restRx * 0.42, restRx * 0.42].forEach((px) => {
+        const pad = cyl(restRy * 0.46, restRy * 0.46, 0.006, 14, px, restCenterY, restZ, MAT.whiteFrame);
+        pad.rotation.x = Math.PI / 2;
+        pad.scale.set(0.75, 1, 1.15);
+        g.add(pad);
+        addStrut(
+          g,
+          new THREE.Vector3(px, restCenterY - restRy * 0.2, restZ - 0.003),
+          new THREE.Vector3(px, boardTopY - 0.05, restZ - 0.003),
+          loopR * 0.85,
+          MAT.whiteFrame,
+          8
+        );
+      });
+
+      // Rails longitudinaux gris sous le plateau arrière
+      const railZ = meshZ1 - legR * 0.9;
+      [-hw * 0.24, hw * 0.24].forEach((rx) => {
+        addStrut(
+          g,
+          new THREE.Vector3(rx, boardBotY + boardH * 0.16, railZ),
+          new THREE.Vector3(rx, boardTopY - boardH * 0.08, railZ),
+          legR * 0.68,
+          MAT.rearFurniture,
+          8
+        );
+      });
+
+      // Piètement tubulaire blanc replié et croisé en X vers les pieds posés au sol (y = 0)
+      const backLegZ = Math.max(-d / 2 + legR * 1.4, railZ - legR * 2.2);
+      const crossLegZ = Math.max(-d / 2 + legR * 1.4, backLegZ - legR * 1.8);
+      const footSpreadX = Math.max(0.08, w * 0.34);
+      const yokeY = boardTopY - boardH * 0.06;
+      const crossStartY = boardBotY + boardH * 0.16;
+      const footY = legR;
+
+      // Deux tubes parallèles centraux descendant jusqu'au croisement
+      addStrut(g, new THREE.Vector3(-hw * 0.34, restTopY - restRy * 0.55, backLegZ), new THREE.Vector3(-hw * 0.12, crossStartY, backLegZ), legR, MAT.whiteFrame);
+      addStrut(g, new THREE.Vector3(hw * 0.34, restTopY - restRy * 0.55, backLegZ), new THREE.Vector3(hw * 0.12, crossStartY, backLegZ), legR, MAT.whiteFrame);
+      addStrut(g, new THREE.Vector3(-hw * 0.10, yokeY, crossLegZ), new THREE.Vector3(-hw * 0.10, crossStartY, crossLegZ), legR * 0.92, MAT.whiteFrame);
+      addStrut(g, new THREE.Vector3(hw * 0.10, yokeY, crossLegZ), new THREE.Vector3(hw * 0.10, crossStartY, crossLegZ), legR * 0.92, MAT.whiteFrame);
+
+      // Croisement inférieur vers les pieds écartés au sol
+      addStrut(g, new THREE.Vector3(-hw * 0.12, crossStartY, backLegZ), new THREE.Vector3(footSpreadX, footY, backLegZ), legR, MAT.whiteFrame);
+      addStrut(g, new THREE.Vector3(hw * 0.12, crossStartY, backLegZ), new THREE.Vector3(-footSpreadX, footY, backLegZ), legR, MAT.whiteFrame);
+
+      // Traverse de maintien et patins gris antidérapants au sol (y = 0)
+      addStrut(g, new THREE.Vector3(-footSpreadX * 0.72, legR * 2.2, backLegZ), new THREE.Vector3(footSpreadX * 0.72, legR * 2.2, backLegZ), legR * 0.72, MAT.whiteFrame, 8);
+      [-footSpreadX, footSpreadX].forEach((fx) => {
+        const cap = cyl(legR * 1.25, legR * 1.25, 0.024, 10, fx, footY, backLegZ, MAT.sofaGray);
+        cap.rotation.z = Math.PI / 2;
+        g.add(cap);
+      });
+
+      // Deux étriers gris latéraux de blocage
+      const bracketY = boardBotY + boardH * 0.56;
+      [-1, 1].forEach((side) => {
+        addStrut(
+          g,
+          new THREE.Vector3(side * hw * 0.16, bracketY, railZ),
+          new THREE.Vector3(side * hw * 0.52, bracketY - 0.04, railZ),
+          legR * 0.48,
+          MAT.silver,
+          6
+        );
+      });
+
+      return g;
+    }
+  },
+
+  robot_aspirateur: {
+    type: 'robot_aspirateur',
+    name: 'Robot aspirateur',
+    category: 'salon',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.36, h: 0.11, d: 0.42 },
+    defaultColor: 'ceramicWhite',
+    desc: 'Robot aspirateur rond plat avec tourelle LiDAR, pare-chocs gris anthracite et station de charge blanche discrète.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const dockBodyD = Math.max(0.032, Math.min(0.055, d * 0.15));
+      const dockBaseD = Math.max(0.06, Math.min(0.11, d * 0.25));
+      const dockW = Math.max(0.10, Math.min(0.16, w * 0.44));
+      const dockH = Math.max(0.055, Math.min(0.105, h * 0.96));
+      const backZ = -d / 2;
+
+      // Station de charge discrète adossée au mur (-Z)
+      g.add(box(-dockW / 2, dockW / 2, 0, 0.008, backZ, backZ + dockBaseD, MAT.whiteFrame));
+      g.add(box(-dockW / 2, dockW / 2, 0.008, dockH, backZ, backZ + dockBodyD, MAT.whiteFrame));
+      // Bandeau capteur infrarouge sombre en façade de la base (+2 mm)
+      g.add(box(-dockW * 0.40, dockW * 0.40, dockH * 0.48, dockH * 0.78, backZ + dockBodyD + 0.001, backZ + dockBodyD + 0.006, MAT.charcoal));
+
+      // Corps cylindrique plat du robot posé devant sa station
+      const availD = Math.max(0.14, d - dockBodyD - 0.008);
+      const r = Math.max(0.06, Math.min(w * 0.48, availD * 0.49));
+      const robotCZ = backZ + dockBodyD + 0.008 + r;
+      const bodyTop = Math.max(0.045, Math.min(0.088, h * 0.80));
+      const chassisBot = 0.006;
+      const chassisTop = chassisBot + Math.min(0.016, bodyTop * 0.24);
+
+      // Châssis sombre et roues basses (dégagement au-dessus du socle)
+      g.add(cyl(r * 0.96, r * 0.92, chassisTop - chassisBot, 28, 0, (chassisBot + chassisTop) / 2, robotCZ, MAT.charcoal));
+      // Coque principale pilotée par primaryMat
+      g.add(cyl(r, r * 0.99, bodyTop - chassisTop, 32, 0, (chassisTop + bodyTop) / 2, robotCZ, primaryMat));
+      // Fin joint de séparation du capot supérieur (anti Z-fighting)
+      const capH = 0.008;
+      g.add(cyl(r * 0.96, r * 0.96, 0.003, 28, 0, bodyTop + 0.001, robotCZ, MAT.rearFurniture));
+      g.add(cyl(r * 0.94, r * 0.94, capH, 28, 0, bodyTop + 0.002 + capH / 2, robotCZ, primaryMat));
+
+      // Pare-chocs avant incurvé gris anthracite (+Z)
+      const bumperR = r + 0.003;
+      const bumperH = Math.max(0.022, (bodyTop - chassisTop) * 0.86);
+      const bumperGeom = new THREE.CylinderGeometry(bumperR, bumperR, bumperH, 24, 1, true, -Math.PI * 0.46, Math.PI * 0.92);
+      const bumper = new THREE.Mesh(bumperGeom, MAT.carSlate);
+      bumper.position.set(0, chassisTop + bumperH / 2, robotCZ);
+      bumper.castShadow = true;
+      g.add(bumper);
+
+      // Petites grilles d'évacuation latérales discrètes (±X)
+      [-1, 1].forEach((side) => {
+        const x1 = side > 0 ? r * 0.94 : -r * 0.96;
+        const x2 = side > 0 ? r * 0.96 : -r * 0.94;
+        g.add(box(x1, x2, chassisTop + 0.010, bodyTop - 0.010, robotCZ - r * 0.30, robotCZ - r * 0.08, MAT.rearFurniture));
+      });
+
+      // Tourelle LiDAR surélevée centrée légèrement vers l'arrière (plafonnée à h)
+      const lidTop = bodyTop + 0.002 + capH;
+      const turretH = Math.max(0.012, h - lidTop);
+      const turretR = Math.max(0.022, r * 0.24);
+      const turretZ = robotCZ - r * 0.22;
+      g.add(cyl(turretR, turretR * 1.06, turretH * 0.82, 20, 0, lidTop + turretH * 0.41, turretZ, MAT.charcoal));
+      g.add(cyl(turretR * 0.88, turretR * 0.88, Math.max(0.004, turretH * 0.18), 20, 0, lidTop + turretH * 0.91, turretZ, MAT.silver));
+
+      // Deux petits boutons de commande ronds de part et d'autre de la tourelle
+      const btnR = Math.max(0.008, r * 0.068);
+      const btnOffsetX = turretR + btnR * 2.1;
+      [-btnOffsetX, btnOffsetX].forEach((bx) => {
+        g.add(cyl(btnR, btnR, 0.006, 12, bx, lidTop + 0.003, turretZ, MAT.softYellow));
+      });
+
+      return g;
+    }
+  },
+
+  caisson_bureau: {
+    type: 'caisson_bureau',
+    name: 'Caisson de bureau',
+    category: 'salon',
+    layer: 'furniture',
+    defaultY: 0,
+    defaultDims: { w: 0.42, h: 0.56, d: 0.52 },
+    defaultColor: 'darkWood',
+    desc: 'Petit caisson de bureau bois foncé sur roulettes basses à 2 tiroirs superposés, poignées encastrées inox et serrure chromée.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const wheelH = Math.min(0.032, h * 0.08);
+      const wheelR = Math.max(0.010, wheelH * 0.50);
+      const frontT = Math.min(0.022, d * 0.06);
+      const bodyFrontZ = d / 2 - frontT - 0.004;
+
+      // 4 petites roulettes discrètes sous les angles (y = 0..wheelH)
+      const wxOff = Math.max(0.02, w * 0.36);
+      const wzOff = Math.max(0.02, d * 0.34);
+      [[-wxOff, -wzOff], [wxOff, -wzOff], [-wxOff, wzOff], [wxOff, wzOff]].forEach(([wx, wz]) => {
+        const wCyl = cyl(wheelR, wheelR, Math.min(0.024, w * 0.08), 12, wx, wheelR, wz, MAT.charcoal);
+        wCyl.rotation.z = Math.PI / 2;
+        g.add(wCyl);
+      });
+
+      // Caisson principal piloté par primaryMat
+      g.add(box(-w / 2, w / 2, wheelH, h, -d / 2, bodyFrontZ, primaryMat));
+
+      // Fond de joint sombre derrière les tiroirs (contraste propre sans Z-fighting)
+      g.add(box(-w / 2 + 0.008, w / 2 - 0.008, wheelH + 0.008, h - 0.014, bodyFrontZ, bodyFrontZ + 0.004, MAT.charcoal));
+
+      // 2 tiroirs superposés en façade (+Z)
+      const drawerZ1 = bodyFrontZ + 0.004;
+      const drawerZ2 = d / 2;
+      const stackBot = wheelH + 0.012;
+      const stackTop = h - 0.022;
+      const stackH = Math.max(0.12, stackTop - stackBot);
+      const gap = 0.008;
+      const splitY = stackBot + stackH * 0.52;
+
+      const drawerRanges: Array<[number, number]> = [
+        [stackBot, splitY - gap / 2],
+        [splitY + gap / 2, stackTop],
+      ];
+
+      const handleW = Math.min(0.105, w * 0.32);
+      const handleH = Math.min(0.028, stackH * 0.08);
+      for (const [y1, y2] of drawerRanges) {
+        g.add(box(-w / 2 + 0.010, w / 2 - 0.010, y1, y2, drawerZ1, drawerZ2 - 0.008, primaryMat));
+        // Poignée encastrée rectangulaire inox centrée (cadre + fond creux sombre décalé +2 mm)
+        const hCY = (y1 + y2) / 2 + (y2 - y1) * 0.06;
+        g.add(box(-handleW / 2, handleW / 2, hCY - handleH / 2, hCY + handleH / 2, drawerZ2 - 0.008, drawerZ2 - 0.002, MAT.silver));
+        g.add(box(-handleW * 0.36, handleW * 0.36, hCY - handleH * 0.28, hCY + handleH * 0.28, drawerZ2 - 0.002, drawerZ2, MAT.charcoal));
+      }
+
+      // Serrure ronde chromée centrée en haut du tiroir supérieur + clé discrète
+      const lockY = Math.max(splitY + gap, stackTop - Math.min(0.036, (stackTop - splitY) * 0.22));
+      const lockCyl = cyl(0.010, 0.010, 0.008, 14, 0, lockY, drawerZ2 - 0.004, MAT.chrome);
+      lockCyl.rotation.x = Math.PI / 2;
+      g.add(lockCyl);
+      g.add(box(-0.002, 0.002, lockY - 0.014, lockY - 0.002, drawerZ2 - 0.001, drawerZ2 + 0.014, MAT.silver));
+
+      return g;
+    }
+  },
+
+  sol_carrelage_60: {
+    type: 'sol_carrelage_60',
+    name: 'Sol carrelage 60×60',
+    category: 'archi',
+    layer: 'plan',
+    defaultY: -0.04,
+    defaultDims: { w: 2.40, h: 0.04, d: 2.40 },
+    defaultColor: 'floorTile',
+    desc: 'Dalle de sol intérieure modulaire à l\'échelle stricte 60×60 cm sans étirement (dessus affleurant à y = 0).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const geom = new THREE.BoxGeometry(Math.max(0.005, w), Math.max(0.005, h), Math.max(0.005, d));
+      // Calcul des UVs à l'échelle réelle (1 carreau = 0,60 m × 0,60 m) sans cloner la texture
+      applyBoxTileUVs(geom, w, h, d, TILE_SIZE_M);
+      const mesh = new THREE.Mesh(geom, primaryMat);
+      mesh.position.set(0, h / 2, 0);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      g.add(mesh);
       return g;
     }
   },
