@@ -9275,6 +9275,49 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     }
   },
 
+  miroir_couloir: {
+    type: 'miroir_couloir',
+    name: 'Miroir de couloir',
+    category: 'salon',
+    layer: 'furniture',
+    defaultY: 0.10,
+    defaultDims: { w: 0.70, h: 1.15, d: 0.06 },
+    defaultColor: 'blackMetal',
+    desc: 'Miroir mural rectangulaire à cadre noir mat, fond sombre et glace réfléchissante sans Z-fighting.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const border = Math.max(0.015, Math.min(0.05, w * 0.072, h * 0.072));
+
+      // 4 barres de cadre non chevauchantes pilotées par primaryMat
+      g.add(box(-w / 2, -w / 2 + border, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(w / 2 - border, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 + border, w / 2 - border, h - border, h, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 + border, w / 2 - border, 0, border, -d / 2, d / 2, primaryMat));
+
+      const innerX1 = -w / 2 + border;
+      const innerX2 = w / 2 - border;
+      const innerY1 = border;
+      const innerY2 = h - border;
+
+      if (innerX2 > innerX1 + 0.005 && innerY2 > innerY1 + 0.005) {
+        const backT = Math.max(0.004, Math.min(0.012, d * 0.22));
+        const backZ1 = -d / 2;
+        const backZ2 = -d / 2 + backT;
+        g.add(box(innerX1, innerX2, innerY1, innerY2, backZ1, backZ2, MAT.charcoal));
+
+        const mirT = Math.max(0.004, Math.min(0.010, d * 0.16));
+        let mirZ2 = d / 2 - Math.max(0.002, Math.min(0.005, d * 0.08));
+        const mirZ1 = Math.max(backZ2 + 0.004, mirZ2 - mirT);
+        if (mirZ1 >= mirZ2 - 0.002) {
+          mirZ2 = Math.min(d / 2, mirZ1 + 0.004);
+        }
+        g.add(box(innerX1, innerX2, innerY1, innerY2, mirZ1, mirZ2, MAT.mirror));
+      }
+
+      return g;
+    }
+  },
+
   table_repasser: {
     type: 'table_repasser',
     name: 'Table à repasser',

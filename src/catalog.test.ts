@@ -39,7 +39,12 @@ import {
 import { buildHouseStructure } from './structure.ts';
 import { createDemoPlan } from './data/demoPlan.ts';
 import { COLOR_PALETTE, MAT, getMaterial } from './materials.ts';
-import { computeCompassRotationDeg, GROUND_SUPPORT_TYPES, renameRoomLabelInList } from './scene-manager.ts';
+import {
+  computeCompassRotationDeg,
+  GROUND_SUPPORT_TYPES,
+  migrateLegacyCorridorMirror,
+  renameRoomLabelInList,
+} from './scene-manager.ts';
 
 describe('Cuisine : verrière ouverte et meuble haut marron/noir', () => {
   it('verriere_module ne contient aucun panneau vitré (MAT.glass)', () => {
@@ -2113,5 +2118,127 @@ describe('Escalier bois jardin 5 marches & prolongation des façades (Murs compl
     expect(mainStruct.fullOnlyRearGroup.children.length).toBeGreaterThanOrEqual(8);
     expect(new THREE.Box3().setFromObject(mainStruct.fullOnlyGroup, true).max.y).toBeGreaterThan(4.0);
     expect(new THREE.Box3().setFromObject(mainStruct.fullOnlyRearGroup, true).max.y).toBeGreaterThan(4.0);
+  });
+});
+
+describe('Miroir du couloir autonome (miroir_couloir et migration)', () => {
+  const countMeshesByMat = (root: THREE.Object3D, mat: THREE.Material): number => {
+    let count = 0;
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material === mat) {
+        count++;
+      }
+    });
+    return count;
+  };
+
+  it('enregistre miroir_couloir avec layer furniture, catégorie salon, dimensions et matériau par défaut', () => {
+    const def = CATALOG['miroir_couloir'];
+    expect(def).toBeDefined();
+    expect(def.type).toBe('miroir_couloir');
+    expect(def.layer).toBe('furniture');
+    expect(def.category).toBe('salon');
+    expect(def.defaultY).toBe(0.10);
+    expect(def.defaultDims).toEqual({ w: 0.70, h: 1.15, d: 0.06 });
+    expect(def.defaultColor).toBe('blackMetal');
+  });
+
+  it('respecte les bornes Box3, la recoloration dynamique et l\'écart anti Z-fighting', () => {
+    const def = CATALOG['miroir_couloir'];
+    const cases = [
+      { w: 0.70, h: 1.15, d: 0.06 },
+      { w: 1.10, h: 1.80, d: 0.08 },
+      { w: 0.35, h: 0.50, d: 0.05 },
+    ];
+
+    for (const c of cases) {
+      const g = def.buildMesh(c.w, c.h, c.d, MAT.blackMetal, MAT);
+      const box = new THREE.Box3().setFromObject(g);
+      expect(box.min.x).toBeGreaterThanOrEqual(-c.w / 2 - 0.002);
+      expect(box.max.x).toBeLessThanOrEqual(c.w / 2 + 0.002);
+      expect(box.min.y).toBeGreaterThanOrEqual(-0.002);
+      expect(box.max.y).toBeLessThanOrEqual(c.h + 0.002);
+      expect(box.min.z).toBeGreaterThanOrEqual(-c.d / 2 - 0.002);
+      expect(box.max.z).toBeLessThanOrEqual(c.d / 2 + 0.002);
+
+      const meshes: THREE.Mesh[] = [];
+      g.traverse((o) => {
+        if (o instanceof THREE.Mesh) meshes.push(o);
+      });
+      const backing = meshes.find((m) => m.material === MAT.charcoal);
+      const mirror = meshes.find((m) => m.material === MAT.mirror);
+      expect(backing).toBeDefined();
+      expect(mirror).toBeDefined();
+      const backBox = new THREE.Box3().setFromObject(backing!);
+      const mirBox = new THREE.Box3().setFromObject(mirror!);
+      expect(mirBox.min.z - backBox.max.z).toBeGreaterThanOrEqual(0.003);
+    }
+
+    const gOak = def.buildMesh(0.70, 1.15, 0.06, MAT.lightOak, MAT);
+    expect(countMeshesByMat(gOak, MAT.lightOak)).toBe(4);
+    expect(countMeshesByMat(gOak, MAT.blackMetal)).toBe(0);
+    expect(countMeshesByMat(gOak, MAT.charcoal)).toBe(1);
+    expect(countMeshesByMat(gOak, MAT.mirror)).toBe(1);
+  });
+
+  it('migre les dalles statiques corridor_mirror_* vers item_corridor_mirror de manière idempotente', () => {
+    const plan = createDemoPlan();
+    plan.structure.slabs.push(
+      {
+        id: 'corridor_mirror_frame',
+        x1: 4.98,
+        x2: 5.68,
+        y1: 0.1,
+        y2: 1.25,
+        z1: -12.49,
+        z2: -12.45,
+        material: 'blackMetal',
+        group: 'rear',
+      },
+      {
+        id: 'corridor_mirror_glass',
+        x1: 5.03,
+        x2: 5.63,
+        y1: 0.15,
+        y2: 1.2,
+        z1: -12.45,
+        z2: -12.43,
+        material: 'mirror',
+        group: 'rear',
+      }
+    );
+
+    const migrated = migrateLegacyCorridorMirror(plan);
+    expect(migrated.structure.slabs.some((s) => s.id === 'corridor_mirror_frame')).toBe(false);
+    expect(migrated.structure.slabs.some((s) => s.id === 'corridor_mirror_glass')).toBe(false);
+
+    const mirrorItem = migrated.items.find((it) => it.id === 'item_corridor_mirror');
+    expect(mirrorItem).toBeDefined();
+    expect(mirrorItem).toMatchObject({
+      id: 'item_corridor_mirror',
+      layer: 'furniture',
+      type: 'miroir_couloir',
+      name: 'Miroir du couloir',
+      zone: 'Couloir',
+      x: 5.33,
+      y: 0.1,
+      z: -12.46,
+      rotY: 0,
+      w: 0.7,
+      h: 1.15,
+      d: 0.06,
+      color: 'blackMetal',
+      locked: false,
+      isRear: true,
+    });
+
+    // Idempotence : un 2e appel ne duplique pas l'item
+    const migratedTwice = migrateLegacyCorridorMirror(migrated);
+    expect(migratedTwice.items.filter((it) => it.id === 'item_corridor_mirror')).toHaveLength(1);
+    expect(migratedTwice).toBe(migrated);
+
+    // Cas négatif : un plan sans dalles corridor_mirror_* reste strictement inchangé
+    const demo = createDemoPlan();
+    expect(migrateLegacyCorridorMirror(demo)).toBe(demo);
   });
 });
