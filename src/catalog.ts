@@ -1035,13 +1035,34 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     name: 'Colonne Four + Micro-ondes',
     category: 'cuisine',
     defaultDims: { w: 0.70, h: 2.20, d: 0.63 },
-    defaultColor: 'charcoal',
-    desc: 'Colonne haute électroménager avec four et micro-ondes intégrés.',
+    defaultColor: 'lightOak',
+    desc: 'Colonne haute bois (modifiable) avec portes noires fixes en façade, four et micro-ondes intégrés.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
+      const doorT = Math.min(0.018, d * 0.12);
+      const zGap = 0.006;
+      const doorMargin = Math.min(0.008, w * 0.03, h * 0.03);
+      const doorZ1 = -d / 2 - zGap - doorT;
+      const doorZ2 = -d / 2 - zGap;
+      const doorX1 = -w / 2 + doorMargin;
+      const doorX2 = w / 2 - doorMargin;
+      const ovenY1 = 0.85;
+      const ovenY2 = 1.38;
+      const microY1 = 1.42;
+      const microY2 = 1.78;
+      const doorGapY = 0.02;
+      // Caisson complet piloté par primaryMat (bois clair par défaut)
       g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
-      g.add(box(-w / 2 + 0.05, w / 2 - 0.05, 0.85, 1.38, -d / 2 - 0.02, -d / 2 + 0.01, MAT.silver));
-      g.add(box(-w / 2 + 0.05, w / 2 - 0.05, 1.42, 1.78, -d / 2 - 0.02, -d / 2 + 0.01, MAT.silver));
+      // Portes en façade (placard bas sous le four, placard haut au-dessus du micro-ondes) fixes en noir (MAT.charcoal), décalées de 0.006 m en -Z
+      if (ovenY1 - doorGapY > doorMargin + 0.05) {
+        g.add(box(doorX1, doorX2, doorMargin, ovenY1 - doorGapY, doorZ1, doorZ2, MAT.charcoal));
+      }
+      if (h - doorMargin > microY2 + doorGapY + 0.05) {
+        g.add(box(doorX1, doorX2, microY2 + doorGapY, h - doorMargin, doorZ1, doorZ2, MAT.charcoal));
+      }
+      // Façades four et micro-ondes encastrées devant le caisson (-Z), sans Z-fighting
+      g.add(box(-w / 2 + 0.05, w / 2 - 0.05, ovenY1, ovenY2, -d / 2 - 0.02, -d / 2 + 0.01, MAT.silver));
+      g.add(box(-w / 2 + 0.05, w / 2 - 0.05, microY1, microY2, -d / 2 - 0.02, -d / 2 + 0.01, MAT.silver));
       return g;
     }
   },

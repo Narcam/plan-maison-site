@@ -91,6 +91,53 @@ describe('Cuisine : verrière ouverte et meuble haut marron/noir', () => {
     expect(customMeshes.filter((m) => m.material === MAT.mediumOak).length).toBe(3);
     expect(customMeshes.filter((m) => m.material === MAT.charcoal).length).toBe(doorMeshes.length);
   });
+
+  it('oven_column pilote le caisson via primaryMat (lightOak) avec portes noires fixes décalées en -Z et façades électroménager conservées', () => {
+    const def = CATALOG['oven_column'];
+    expect(def).toBeDefined();
+    expect(def.defaultColor).toBe('lightOak');
+
+    const g = def.buildMesh(
+      def.defaultDims.w,
+      def.defaultDims.h,
+      def.defaultDims.d,
+      MAT.lightOak,
+      MAT
+    );
+    const meshes = g.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+    const carcassMeshes = meshes.filter((m) => m.material === MAT.lightOak);
+    const doorMeshes = meshes.filter((m) => m.material === MAT.charcoal);
+    const applianceMeshes = meshes.filter((m) => m.material === MAT.silver);
+
+    expect(carcassMeshes.length).toBe(1);
+    expect(doorMeshes.length).toBe(2);
+    expect(applianceMeshes.length).toBe(2);
+
+    const carcassBox = new THREE.Box3().setFromObject(carcassMeshes[0]);
+    for (const door of doorMeshes) {
+      const doorBox = new THREE.Box3().setFromObject(door);
+      expect(carcassBox.min.z - doorBox.max.z).toBeGreaterThanOrEqual(0.005);
+      // Aucun chevauchement vertical avec le four (0.85..1.38) ou le micro-ondes (1.42..1.78)
+      for (const app of applianceMeshes) {
+        const appBox = new THREE.Box3().setFromObject(app);
+        const overlapsY = doorBox.min.y < appBox.max.y && doorBox.max.y > appBox.min.y;
+        expect(overlapsY).toBe(false);
+      }
+    }
+
+    // Changement dynamique de couleur via primaryMat : portes restent MAT.charcoal et appareils MAT.silver
+    const gCustom = def.buildMesh(
+      def.defaultDims.w,
+      def.defaultDims.h,
+      def.defaultDims.d,
+      MAT.mediumOak,
+      MAT
+    );
+    const customMeshes = gCustom.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+    expect(customMeshes.filter((m) => m.material === MAT.mediumOak).length).toBe(1);
+    expect(customMeshes.filter((m) => m.material === MAT.charcoal).length).toBe(2);
+    expect(customMeshes.filter((m) => m.material === MAT.silver).length).toBe(2);
+  });
 });
 
 describe('Chaises vertes extérieures dissociées & nouveaux assets', () => {
