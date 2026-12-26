@@ -238,7 +238,7 @@ describe('Chaises vertes extérieures dissociées & nouveaux assets', () => {
   });
 });
 
-describe('Voiture citadine refondue et 4 nouveaux assets (étendoir, panière, guitare, chat)', () => {
+describe('Voiture citadine refondue et 6 nouveaux assets (étendoir, panière, guitare, chat, lit simple sans tête, store banne)', () => {
   const countMeshesByMat = (root: THREE.Object3D, mat: THREE.Material): number => {
     let count = 0;
     root.traverse((obj) => {
@@ -392,6 +392,95 @@ describe('Voiture citadine refondue et 4 nouveaux assets (étendoir, panière, g
     const gGinger = def.buildMesh(0.50, 0.22, 0.42, MAT.lightOak, MAT);
     expect(countMeshesByMat(gGinger, MAT.lightOak)).toBe(countMeshesByMat(g, MAT.charcoal));
     expect(countMeshesByMat(gGinger, MAT.charcoal)).toBe(0);
+  });
+
+  it('lit_simple_sans_tete est paramétrique, layer furniture, strictement sans tête de lit avec 1 oreiller et couette pilotée par primaryMat', () => {
+    const def = CATALOG['lit_simple_sans_tete'];
+    expect(def).toBeDefined();
+    expect(def.category).toBe('chambres');
+    expect(def.layer).toBe('furniture');
+    expect(def.defaultDims).toEqual({ w: 0.90, h: 0.50, d: 1.90 });
+    expect(def.defaultColor).toBe('fabricBlue');
+
+    const g = def.buildMesh(
+      def.defaultDims.w,
+      def.defaultDims.h,
+      def.defaultDims.d,
+      getMaterial(def.defaultColor),
+      MAT
+    );
+    const b = new THREE.Box3().setFromObject(g);
+    expect(b.min.y).toBeGreaterThanOrEqual(-0.001);
+    expect(b.min.y).toBeLessThanOrEqual(0.002);
+    expect(b.max.y).toBeLessThanOrEqual(def.defaultDims.h + 0.002);
+    expect(b.min.x).toBeGreaterThanOrEqual(-def.defaultDims.w / 2 - 0.002);
+    expect(b.max.x).toBeLessThanOrEqual(def.defaultDims.w / 2 + 0.002);
+    expect(b.min.z).toBeGreaterThanOrEqual(-def.defaultDims.d / 2 - 0.002);
+    expect(b.max.z).toBeLessThanOrEqual(def.defaultDims.d / 2 + 0.002);
+
+    // 4 pieds bois foncé + 1 cadre chêne clair + 2 volumes blancs (1 matelas + 1 oreiller) + 1 couette
+    expect(countMeshesByMat(g, MAT.darkWood)).toBe(4);
+    expect(countMeshesByMat(g, MAT.lightOak)).toBe(1);
+    expect(countMeshesByMat(g, MAT.ceramicWhite)).toBe(2);
+    expect(countMeshesByMat(g, MAT.fabricBlue)).toBe(1);
+
+    // Redimensionnement + changement de primaryMat
+    const gResized = def.buildMesh(1.00, 0.55, 2.00, MAT.fabricBeige, MAT);
+    const bResized = new THREE.Box3().setFromObject(gResized);
+    expect(bResized.max.y).toBeLessThanOrEqual(0.552);
+    expect(bResized.max.x - bResized.min.x).toBeCloseTo(1.00, 2);
+    expect(bResized.max.z - bResized.min.z).toBeCloseTo(2.00, 2);
+    expect(countMeshesByMat(gResized, MAT.fabricBeige)).toBe(1);
+    expect(countMeshesByMat(gResized, MAT.fabricBlue)).toBe(0);
+    expect(countMeshesByMat(gResized, MAT.ceramicWhite)).toBe(2);
+  });
+
+  it('store_banne est autonome, layer plan, paramétrique, incliné vers +Z avec toile pilotée par primaryMat', () => {
+    const def = CATALOG['store_banne'];
+    expect(def).toBeDefined();
+    expect(def.category).toBe('exterieur');
+    expect(def.layer).toBe('plan');
+    expect(def.defaultY).toBe(2.00);
+    expect(def.defaultDims).toEqual({ w: 4.00, h: 0.35, d: 2.50 });
+    expect(def.defaultColor).toBe('awning');
+
+    const g = def.buildMesh(
+      def.defaultDims.w,
+      def.defaultDims.h,
+      def.defaultDims.d,
+      getMaterial(def.defaultColor),
+      MAT
+    );
+    const b = new THREE.Box3().setFromObject(g);
+    expect(b.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(b.max.y).toBeLessThanOrEqual(def.defaultDims.h + 0.002);
+    expect(b.min.x).toBeGreaterThanOrEqual(-def.defaultDims.w / 2 - 0.002);
+    expect(b.max.x).toBeLessThanOrEqual(def.defaultDims.w / 2 + 0.002);
+    expect(b.min.z).toBeGreaterThanOrEqual(-def.defaultDims.d / 2 - 0.002);
+    expect(b.max.z).toBeLessThanOrEqual(def.defaultDims.d / 2 + 0.002);
+
+    // Toile inclinée + lambrequin pilotés par primaryMat
+    expect(countMeshesByMat(g, MAT.awning)).toBe(2);
+    // Coffre + barre avant + 2 segments × 2 bras articulés
+    expect(countMeshesByMat(g, MAT.whiteFrame)).toBeGreaterThanOrEqual(7);
+    // Joues coffre + tube d'enroulement + embouts + étriers + coudes
+    expect(countMeshesByMat(g, MAT.silver)).toBeGreaterThanOrEqual(11);
+
+    // Redimensionnement (adapté au store existant 2.20 × 0.35 × 1.25) + recoloration
+    const gResized = def.buildMesh(2.20, 0.35, 1.25, MAT.teal, MAT);
+    const bResized = new THREE.Box3().setFromObject(gResized);
+    expect(bResized.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(bResized.max.y).toBeLessThanOrEqual(0.352);
+    expect(bResized.max.x - bResized.min.x).toBeCloseTo(2.20, 2);
+    expect(bResized.max.z - bResized.min.z).toBeCloseTo(1.25, 2);
+    expect(countMeshesByMat(gResized, MAT.teal)).toBe(2);
+    expect(countMeshesByMat(gResized, MAT.awning)).toBe(0);
+
+    // Redimensionnement compact (1.50 × 0.20 × 1.00) sans débordement vertical
+    const gSmall = def.buildMesh(1.50, 0.20, 1.00, MAT.burgundy, MAT);
+    const bSmall = new THREE.Box3().setFromObject(gSmall);
+    expect(bSmall.min.y).toBeGreaterThanOrEqual(-0.002);
+    expect(bSmall.max.y).toBeLessThanOrEqual(0.202);
   });
 });
 

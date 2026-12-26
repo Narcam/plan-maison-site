@@ -3253,6 +3253,56 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     }
   },
 
+  lit_simple_sans_tete: {
+    type: 'lit_simple_sans_tete',
+    name: 'Lit simple sans tête',
+    category: 'chambres',
+    layer: 'furniture',
+    defaultDims: { w: 0.90, h: 0.50, d: 1.90 },
+    defaultColor: 'fabricBlue',
+    desc: 'Lit simple 1 place avec cadre bois, pieds, matelas, couette et 1 oreiller, strictement sans tête de lit.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const legH = Math.min(0.10, h * 0.20);
+      const frameTop = Math.min(0.28, h * 0.56);
+      const mattressTop = Math.min(0.43, h * 0.86);
+      const legOffX = Math.min(0.06, w * 0.12);
+      const legOffZ = Math.min(0.06, d * 0.08);
+      const legHalf = Math.min(0.03, w * 0.06, d * 0.04);
+
+      // 4 pieds en bois foncé (y = 0..legH)
+      [
+        [-w / 2 + legOffX, -d / 2 + legOffZ],
+        [w / 2 - legOffX, -d / 2 + legOffZ],
+        [-w / 2 + legOffX, d / 2 - legOffZ],
+        [w / 2 - legOffX, d / 2 - legOffZ],
+      ].forEach(([lx, lz]) => {
+        g.add(box(lx - legHalf, lx + legHalf, 0, legH, lz - legHalf, lz + legHalf, MAT.darkWood));
+      });
+
+      // Cadre bois légèrement en retrait sur X et +Z pour éviter toute coplanarité avec la couette
+      const frameInset = Math.min(0.01, w * 0.03, d * 0.02);
+      g.add(box(-w / 2 + frameInset, w / 2 - frameInset, legH, frameTop, -d / 2, d / 2 - frameInset, MAT.lightOak));
+
+      // Matelas blanc (strictement sans tête de lit)
+      const matInset = Math.min(0.03, w * 0.07, d * 0.05);
+      g.add(box(-w / 2 + matInset, w / 2 - matInset, frameTop + 0.002, mattressTop, -d / 2 + matInset, d / 2 - matInset, MAT.ceramicWhite));
+
+      // Couette / couverture pilotée par primaryMat, débordant légèrement sur les côtés et le pied
+      const duvetTop = Math.min(h, mattressTop + 0.05);
+      g.add(box(-w / 2, w / 2, frameTop + 0.02, duvetTop, -d * 0.20, d / 2, primaryMat));
+
+      // 1 oreiller centré
+      const pw = Math.min(w * 0.72, 0.65);
+      const pillowTop = Math.min(h, mattressTop + 0.085);
+      const pZ1 = -d / 2 + Math.min(0.10, d * 0.08);
+      const pZ2 = -d / 2 + Math.min(0.42, d * 0.26);
+      g.add(box(-pw / 2, pw / 2, mattressTop + 0.003, pillowTop, pZ1, Math.max(pZ1 + 0.04, pZ2), MAT.ceramicWhite));
+
+      return g;
+    }
+  },
+
   etagere_chevet_simple: {
     type: 'etagere_chevet_simple',
     name: 'Étagère chevet simple',
@@ -4152,6 +4202,154 @@ export const CATALOG: Record<string, CatalogItemDef> = {
 
       // Bout de queue arrondi
       addBodyBlob(tailR * 1.05, tailR * 1.0, tailR * 1.05, w * 0.20, tailR * 1.02, d * 0.31, primaryMat);
+
+      return g;
+    }
+  },
+
+  store_banne: {
+    type: 'store_banne',
+    name: 'Store extérieur',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultY: 2.00,
+    defaultDims: { w: 4.00, h: 0.35, d: 2.50 },
+    defaultColor: 'awning',
+    desc: 'Store banne mural autonome avec coffre alu, toile inclinée, barre de charge, lambrequin et 2 bras articulés.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+
+      const capT = Math.min(0.025, w * 0.04);
+      const boxD = Math.min(0.16, d * 0.16);
+      const boxH = Math.min(0.12, h * 0.36);
+      const hoodT = Math.min(0.022, boxH * 0.25);
+      const backT = Math.min(0.024, boxD * 0.28);
+
+      const lambH = Math.min(0.11, h * 0.32);
+      const frontBarH = Math.min(0.05, h * 0.16);
+      const frontBarD = Math.min(0.065, d * 0.08);
+      const zFrontBar1 = d / 2 - frontBarD;
+      const zFrontBar2 = d / 2;
+
+      // Coffre arrière ouvert en L (plaque supérieure + dos mural) en aluminium blanc
+      g.add(box(-w / 2 + capT, w / 2 - capT, h - hoodT, h, -d / 2, -d / 2 + boxD, MAT.whiteFrame));
+      g.add(box(-w / 2 + capT, w / 2 - capT, h - boxH, h - hoodT, -d / 2, -d / 2 + backT, MAT.whiteFrame));
+
+      // Joues / embouts latéraux du coffre en alu gris (non coplanaires)
+      [-1, 1].forEach((side) => {
+        const x1 = side > 0 ? w / 2 - capT : -w / 2;
+        const x2 = side > 0 ? w / 2 : -w / 2 + capT;
+        g.add(box(x1, x2, h - boxH - 0.002, h, -d / 2, -d / 2 + boxD, MAT.silver));
+      });
+
+      // Tube d'enroulement intérieur en aluminium gris
+      const rollerR = Math.max(0.014, Math.min(boxH * 0.34, boxD * 0.30));
+      const rollerY = h - hoodT - rollerR - 0.006;
+      const rollerZ = -d / 2 + backT + rollerR + 0.012;
+      const roller = cyl(rollerR, rollerR, Math.max(0.05, w - capT * 2 - 0.01), 16, 0, rollerY, rollerZ, MAT.silver);
+      roller.rotation.z = Math.PI / 2;
+      g.add(roller);
+
+      // Barre de charge avant en alu blanc + embouts gris
+      g.add(box(-w / 2 + capT, w / 2 - capT, lambH, lambH + frontBarH, zFrontBar1, zFrontBar2, MAT.whiteFrame));
+      [-1, 1].forEach((side) => {
+        const x1 = side > 0 ? w / 2 - capT : -w / 2;
+        const x2 = side > 0 ? w / 2 : -w / 2 + capT;
+        g.add(box(x1, x2, lambH - 0.002, lambH + frontBarH + 0.002, zFrontBar1, zFrontBar2, MAT.silver));
+      });
+
+      // Toile tendue inclinée vers l'avant (+Z), pilotée par primaryMat
+      const sideInset = Math.min(0.032, w * 0.03);
+      const fabricW = Math.max(0.05, w - sideInset * 2);
+      const fabricT = Math.min(0.014, h * 0.05);
+      const yRear = Math.min(h - hoodT - 0.008, rollerY + rollerR * 0.72);
+      const zRear = rollerZ;
+      const yFront = lambH + frontBarH * 0.65;
+      const zFront = zFrontBar1 + frontBarD * 0.30;
+      const dz = Math.max(0.05, zFront - zRear);
+      const dy = yRear - yFront;
+      const fabricLen = Math.hypot(dz, dy);
+      const slopeAngle = Math.atan2(dy, dz);
+
+      const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(fabricW, fabricT, fabricLen),
+        primaryMat
+      );
+      canopy.position.set(0, (yRear + yFront) / 2, (zRear + zFront) / 2);
+      canopy.rotation.x = slopeAngle;
+      canopy.castShadow = true;
+      canopy.receiveShadow = true;
+      g.add(canopy);
+
+      // Lambrequin avant discret suspendu sous la barre de charge (légèrement en retrait de la face avant)
+      const lambCenterZ = zFrontBar1 + frontBarD * 0.50;
+      const lambT = Math.min(0.012, frontBarD * 0.28);
+      if (lambH > 0.012) {
+        g.add(
+          box(
+            -fabricW / 2,
+            fabricW / 2,
+            0,
+            Math.max(0.01, lambH - 0.002),
+            lambCenterZ - lambT / 2,
+            lambCenterZ + lambT / 2,
+            primaryMat
+          )
+        );
+      }
+
+      // 2 bras articulés sous la toile (gauche & droit) avec supports et coudes alu gris
+      const armR = Math.max(0.009, Math.min(0.018, h * 0.048, w * 0.012));
+      const armMountX = Math.max(w * 0.18, w / 2 - Math.min(0.45, w * 0.16));
+      const rearPivotY = Math.max(armR + 0.01, h - boxH - Math.min(0.025, h * 0.07));
+      const rearPivotZ = -d / 2 + boxD * 0.65;
+      const frontPivotY = Math.max(armR + 0.01, lambH + frontBarH * 0.35);
+      const frontPivotZ = zFrontBar1 - armR * 0.45;
+      const elbowY = Math.max(
+        armR + 0.01,
+        (rearPivotY + frontPivotY) / 2 - Math.min(0.028, h * 0.075)
+      );
+      const elbowZ = (rearPivotZ + frontPivotZ) / 2;
+
+      [-1, 1].forEach((side) => {
+        const sx = side * armMountX;
+        const rearPivot = new THREE.Vector3(sx, rearPivotY, rearPivotZ);
+        const elbow = new THREE.Vector3(sx * 0.66, elbowY, elbowZ);
+        const frontPivot = new THREE.Vector3(sx * 0.90, frontPivotY, frontPivotZ);
+
+        // Étrier de fixation arrière sous le coffre
+        g.add(
+          box(
+            sx - armR * 1.4,
+            sx + armR * 1.4,
+            Math.max(0.005, rearPivotY - armR * 1.1),
+            h - boxH,
+            -d / 2 + backT,
+            rearPivotZ + armR * 1.1,
+            MAT.silver
+          )
+        );
+
+        // Segment arrière et segment avant du bras articulé
+        addStrut(g, rearPivot, elbow, armR, MAT.whiteFrame, 10);
+        addStrut(g, elbow, frontPivot, armR * 0.92, MAT.whiteFrame, 10);
+
+        // Articulation du coude
+        g.add(cyl(armR * 1.35, armR * 1.35, armR * 2.4, 12, elbow.x, elbow.y, elbow.z, MAT.silver));
+
+        // Attache avant sur la barre de charge
+        g.add(
+          box(
+            frontPivot.x - armR * 1.3,
+            frontPivot.x + armR * 1.3,
+            Math.max(lambH, frontPivotY - armR),
+            lambH + frontBarH - 0.004,
+            frontPivotZ - armR * 0.8,
+            zFrontBar1,
+            MAT.silver
+          )
+        );
+      });
 
       return g;
     }
