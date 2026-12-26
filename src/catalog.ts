@@ -956,13 +956,54 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     category: 'cuisine',
     defaultDims: { w: 1.88, h: 0.75, d: 0.35 },
     defaultColor: 'charcoal',
-    desc: 'Caissons hauts suspendus avec étagères ouvertes bois.',
+    desc: 'Caisson haut suspendu en bois marron avec portes noires en façade et étagères ouvertes bois.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
       const baseY = 1.50;
-      g.add(box(-w / 2, w * 0.20, baseY, baseY + h, -d / 2, d / 2, primaryMat));
-      g.add(box(w * 0.20, w / 2, baseY, baseY + 0.04, -d / 2, d / 2 - 0.02, MAT.lightOak));
-      g.add(box(w * 0.20, w / 2, baseY + h * 0.50, baseY + h * 0.54, -d / 2, d / 2 - 0.02, MAT.lightOak));
+      const splitX = w * 0.20;
+      const cabW = splitX + w / 2;
+      const doorT = Math.min(0.022, d * 0.12);
+      const zGap = 0.006;
+      const carcassFrontZ = d / 2 - doorT - zGap;
+      // Caisson gauche en bois marron (côtés, dessus, dessous, fond)
+      g.add(box(-w / 2, splitX, baseY, baseY + h, -d / 2, carcassFrontZ, MAT.darkWood));
+      // Seules les portes en façade utilisent primaryMat (noir/anthracite par défaut) avec décalage Z anti Z-fighting
+      const doorCount = Math.max(2, Math.round(cabW / 0.55));
+      const doorGap = 0.006;
+      const doorMargin = Math.min(0.008, cabW * 0.03, h * 0.03);
+      const totalInnerW = Math.max(0.04, cabW - doorMargin * 2 - doorGap * (doorCount - 1));
+      const singleDoorW = totalInnerW / doorCount;
+      for (let i = 0; i < doorCount; i++) {
+        const dx1 = -w / 2 + doorMargin + i * (singleDoorW + doorGap);
+        const dx2 = dx1 + singleDoorW;
+        g.add(
+          box(
+            dx1,
+            dx2,
+            baseY + doorMargin,
+            baseY + h - doorMargin,
+            carcassFrontZ + zGap,
+            d / 2,
+            primaryMat
+          )
+        );
+      }
+      // Étagères ouvertes bois à droite (décalées de 2 mm pour éviter la coplanarité avec le flanc du caisson)
+      const shelfStartX = splitX + 0.002;
+      if (w / 2 > shelfStartX + 0.02) {
+        g.add(box(shelfStartX, w / 2, baseY, baseY + 0.04, -d / 2, d / 2 - 0.02, MAT.lightOak));
+        g.add(
+          box(
+            shelfStartX,
+            w / 2,
+            baseY + h * 0.50,
+            baseY + h * 0.54,
+            -d / 2,
+            d / 2 - 0.02,
+            MAT.lightOak
+          )
+        );
+      }
       return g;
     }
   },
@@ -1155,18 +1196,142 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     type: 'outdoor_armchair',
     name: 'Fauteuil extérieur',
     category: 'exterieur',
-    defaultDims: { w: 0.56, h: 0.80, d: 0.52 },
+    defaultDims: { w: 0.58, h: 0.80, d: 0.58 },
     defaultColor: 'sageGreen',
-    desc: 'Fauteuil aluminium d\'extérieur avec accoudoirs.',
+    desc: 'Fauteuil aluminium d\'extérieur à lattes fines avec accoudoirs tubulaires.',
     buildMesh(w, h, d, primaryMat) {
       const g = new THREE.Group();
-      g.add(box(-w / 2, w / 2, 0.36, 0.40, -d / 2, d / 2, primaryMat));
-      g.add(box(-w / 2, w / 2, 0.40, h, -d / 2, -d / 2 + 0.05, primaryMat));
-      g.add(box(-w / 2 - 0.02, -w / 2 + 0.02, 0.40, 0.58, -d / 2, d / 2, primaryMat));
-      g.add(box(w / 2 - 0.02, w / 2 + 0.02, 0.40, 0.58, -d / 2, d / 2, primaryMat));
-      [[-w * 0.44, -d * 0.44], [w * 0.44, -d * 0.44], [-w * 0.44, d * 0.44], [w * 0.44, d * 0.44]].forEach(([lx, lz]) => {
-        g.add(box(lx - 0.015, lx + 0.015, 0, 0.36, lz - 0.015, lz + 0.015, primaryMat));
+      const legR = Math.min(0.015, w * 0.032, d * 0.032);
+      const seatY = h * 0.52;
+      const armY = h * 0.76;
+      const backTilt = Math.min(0.09, d * 0.16);
+      const lx = Math.max(0.08, w / 2 - legR - 0.01);
+      const frontZ = Math.max(0.08, d / 2 - legR - 0.01);
+      const backZ = -Math.max(0.08, d / 2 - legR - 0.01) + backTilt * 0.35;
+      const up = new THREE.Vector3(0, 1, 0);
+
+      // 4 pieds tubulaires fins
+      [-lx, lx].forEach((px) => {
+        // Pied avant vertical
+        g.add(cyl(legR * 0.9, legR * 0.8, armY, 10, px, armY / 2, frontZ, primaryMat));
+        // Montant arrière incliné formant le pied + le cadre du dossier
+        const botPt = new THREE.Vector3(px, 0, backZ);
+        const topPt = new THREE.Vector3(px, h - legR, backZ - backTilt);
+        const dir = new THREE.Vector3().subVectors(topPt, botPt);
+        const mid = new THREE.Vector3().addVectors(topPt, botPt).multiplyScalar(0.5);
+        const backPost = cyl(legR * 0.9, legR * 0.8, dir.length(), 10, mid.x, mid.y, mid.z, primaryMat);
+        backPost.quaternion.setFromUnitVectors(up, dir.normalize());
+        g.add(backPost);
+
+        // Rail latéral d'assise
+        g.add(box(px - legR, px + legR, seatY - 0.025, seatY, backZ + 0.01, frontZ - 0.01, primaryMat));
+        // Accoudoir tubulaire reliant pied avant et montant arrière
+        const t = Math.min(1, Math.max(0, armY / (h - legR)));
+        const armBackZ = backZ - backTilt * t;
+        g.add(box(px - legR * 1.1, px + legR * 1.1, armY - 0.014, armY + 0.014, armBackZ + legR, frontZ + legR, primaryMat));
       });
+
+      // Traverse haute du dossier
+      g.add(box(-lx + legR, lx - legR, h - 0.032, h, backZ - backTilt - legR, backZ - backTilt + legR, primaryMat));
+
+      // Assise composée de 4 lattes horizontales parallèles (selon X)
+      const seatD = Math.max(0.10, frontZ - backZ - 0.04);
+      const seatSlats = 4;
+      const slatGap = Math.min(0.018, (seatD / seatSlats) * 0.24);
+      const slatDepth = Math.max(0.02, (seatD - slatGap * (seatSlats - 1)) / seatSlats);
+      for (let i = 0; i < seatSlats; i++) {
+        const sz1 = backZ + 0.02 + i * (slatDepth + slatGap);
+        g.add(box(-lx + legR + 0.004, lx - legR - 0.004, seatY + 0.002, seatY + 0.020, sz1, sz1 + slatDepth, primaryMat));
+      }
+
+      // Dossier composé de 3 lattes horizontales légèrement inclinées
+      const backSlats = 3;
+      const yStart = seatY + (h - seatY) * 0.30;
+      const yEnd = h - 0.05;
+      const slatH = Math.max(0.03, ((yEnd - yStart) / backSlats) * 0.72);
+      const tiltAngle = Math.atan2(backTilt, h - legR);
+      for (let i = 0; i < backSlats; i++) {
+        const sy = yStart + (i / (backSlats - 1)) * (yEnd - yStart - slatH * 0.5);
+        const t = sy / Math.max(0.1, h - legR);
+        const sz = backZ - backTilt * t;
+        const slat = box(-lx + legR + 0.004, lx - legR - 0.004, -slatH / 2, slatH / 2, -0.009, 0.009, primaryMat);
+        slat.position.set(0, sy, sz);
+        slat.rotation.x = -tiltAngle;
+        g.add(slat);
+      }
+      return g;
+    }
+  },
+
+  chaise_jardin_verte: {
+    type: 'chaise_jardin_verte',
+    name: 'Chaise de jardin verte (lattes)',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 0.62, h: 0.80, d: 0.64 },
+    defaultColor: 'sageGreen',
+    desc: 'Fauteuil de jardin aluminium à lattes (assise 4 lattes, dossier 3 lattes incliné et accoudoirs tubulaires), autonome.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const legR = Math.min(0.015, w * 0.028, d * 0.028);
+      const seatY = h * 0.525;
+      const armY = h * 0.765;
+      const backTilt = Math.min(0.11, d * 0.17);
+      const lx = Math.max(0.10, w / 2 - legR - 0.012);
+      const frontZ = Math.max(0.10, d / 2 - legR - 0.012);
+      const backZ = -Math.max(0.10, d / 2 - legR - 0.012) + backTilt * 0.45;
+      const up = new THREE.Vector3(0, 1, 0);
+
+      [-lx, lx].forEach((px) => {
+        // Pied avant tubulaire légèrement galbé vers le bas
+        g.add(cyl(legR * 0.92, legR * 0.78, armY, 12, px, armY / 2, frontZ, primaryMat));
+        // Montant arrière incliné (~10°) continu du sol jusqu'au sommet du dossier
+        const botPt = new THREE.Vector3(px, 0, backZ + backTilt * 0.25);
+        const topPt = new THREE.Vector3(px, h - legR, backZ - backTilt);
+        const dir = new THREE.Vector3().subVectors(topPt, botPt);
+        const mid = new THREE.Vector3().addVectors(topPt, botPt).multiplyScalar(0.5);
+        const backPost = cyl(legR * 0.92, legR * 0.78, dir.length(), 12, mid.x, mid.y, mid.z, primaryMat);
+        backPost.quaternion.setFromUnitVectors(up, dir.normalize());
+        g.add(backPost);
+
+        // Rail latéral supportant les lattes d'assise
+        g.add(box(px - legR * 0.9, px + legR * 0.9, seatY - 0.024, seatY, backZ + 0.015, frontZ - 0.015, primaryMat));
+
+        // Accoudoir tubulaire reliant le pied avant au montant arrière
+        const tArm = Math.min(1, Math.max(0, armY / (h - legR)));
+        const armBackZ = (backZ + backTilt * 0.25) + (backZ - backTilt - (backZ + backTilt * 0.25)) * tArm;
+        g.add(box(px - legR * 1.15, px + legR * 1.15, armY - 0.014, armY + 0.014, armBackZ + legR, frontZ + legR, primaryMat));
+      });
+
+      // Traverse tubulaire haute du dossier
+      g.add(box(-lx + legR, lx - legR, h - 0.030, h, backZ - backTilt - legR, backZ - backTilt + legR, primaryMat));
+
+      // Assise : 4 lattes horizontales parallèles selon X, légèrement espacées
+      const seatD = Math.max(0.12, frontZ - backZ - 0.05);
+      const seatSlats = 4;
+      const slatGap = Math.min(0.02, (seatD / seatSlats) * 0.25);
+      const slatDepth = Math.max(0.025, (seatD - slatGap * (seatSlats - 1)) / seatSlats);
+      for (let i = 0; i < seatSlats; i++) {
+        const sz1 = backZ + 0.025 + i * (slatDepth + slatGap);
+        g.add(box(-lx + legR + 0.004, lx - legR - 0.004, seatY + 0.002, seatY + 0.020, sz1, sz1 + slatDepth, primaryMat));
+      }
+
+      // Dossier : 3 lattes horizontales parallèles légèrement inclinées avec jour sous la première latte
+      const backSlats = 3;
+      const yStart = seatY + (h - seatY) * 0.28;
+      const yEnd = h - 0.052;
+      const slatH = Math.max(0.032, ((yEnd - yStart) / backSlats) * 0.72);
+      const totalBackDz = backTilt * 1.25;
+      const tiltAngle = Math.atan2(totalBackDz, Math.max(0.1, h - legR));
+      for (let i = 0; i < backSlats; i++) {
+        const sy = yStart + (i / (backSlats - 1)) * (yEnd - yStart - slatH * 0.5);
+        const t = Math.min(1, Math.max(0, sy / Math.max(0.1, h - legR)));
+        const sz = (backZ + backTilt * 0.25) - totalBackDz * t;
+        const slat = box(-lx + legR + 0.004, lx - legR - 0.004, -slatH / 2, slatH / 2, -0.009, 0.009, primaryMat);
+        slat.position.set(0, sy, sz);
+        slat.rotation.x = -tiltAngle;
+        g.add(slat);
+      }
       return g;
     }
   },
@@ -1645,19 +1810,606 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     category: 'archi',
     defaultDims: { w: 1.40, h: 2.20, d: 0.12 },
     defaultColor: 'blackMetal',
-    desc: 'Muret blanc surmonté d\'une verrière acier noir vitrée.',
+    desc: 'Muret blanc surmonté d\'une structure de verrière acier noir ouverte (sans vitres).',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
       const baseH = Math.min(1.05, h * 0.48);
+      const railH = Math.min(0.05, Math.max(0.02, (h - baseH) * 0.12));
+      const frameD = Math.min(0.06, d * 0.55);
+      // Muret bas blanc
       g.add(box(-w / 2, w / 2, 0, baseH, -d / 2, d / 2, MAT.wallInt));
-      g.add(box(-w / 2, w / 2, baseH, baseH + 0.05, -0.03, 0.03, primaryMat));
-      g.add(box(-w / 2, w / 2, h - 0.05, h, -0.03, 0.03, primaryMat));
+      // Traverse basse et traverse haute (sans chevauchement avec les montants)
+      g.add(box(-w / 2, w / 2, baseH, baseH + railH, -frameD / 2, frameD / 2, primaryMat));
+      g.add(box(-w / 2, w / 2, h - railH, h, -frameD / 2, frameD / 2, primaryMat));
+      // Montants verticaux extérieurs et intermédiaires entre les traverses (structure ouverte, sans vitres)
       const panes = Math.max(2, Math.round(w / 0.45));
+      const postW = Math.min(0.04, w / (panes * 4));
       for (let i = 0; i <= panes; i++) {
         const vx = -w / 2 + (i / panes) * w;
-        g.add(box(vx - 0.02, vx + 0.02, baseH, h, -0.03, 0.03, primaryMat));
+        const px1 = i === 0 ? -w / 2 : i === panes ? w / 2 - postW : vx - postW / 2;
+        const px2 = i === 0 ? -w / 2 + postW : i === panes ? w / 2 : vx + postW / 2;
+        g.add(box(px1, px2, baseH + railH, h - railH, -frameD / 2, frameD / 2, primaryMat));
       }
-      g.add(box(-w / 2 + 0.02, w / 2 - 0.02, baseH + 0.05, h - 0.05, -0.01, 0.01, MAT.glass));
+      return g;
+    }
+  },
+
+  // =======================================================================
+  // SOLS EXTÉRIEURS MODULAIRES & DÉNIVELÉS (layer: 'plan')
+  // =======================================================================
+  sol_exterieur: {
+    type: 'sol_exterieur',
+    name: 'Sol extérieur modulable',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 4.00, h: 0.08, d: 4.00 },
+    defaultColor: 'lawn',
+    defaultY: -0.50,
+    desc: 'Dalle extérieure modulable (pelouse, gravier, dallage beige, enrobé, bois, béton) pour composer les niveaux et terrasses.',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      return g;
+    }
+  },
+
+  zone_pelouse: {
+    type: 'zone_pelouse',
+    name: 'Zone pelouse modulable',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 5.00, h: 0.08, d: 5.00 },
+    defaultColor: 'lawn',
+    defaultY: -0.50,
+    desc: 'Zone de pelouse déplaçable et redimensionnable (Mode Plan).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      return g;
+    }
+  },
+
+  zone_parking: {
+    type: 'zone_parking',
+    name: 'Zone parking / Enrobé',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 3.50, h: 0.08, d: 6.00 },
+    defaultColor: 'charcoal',
+    defaultY: -0.50,
+    desc: 'Zone parking ou allée enrobée/béton redimensionnable (Mode Plan).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      return g;
+    }
+  },
+
+  talus_pente: {
+    type: 'talus_pente',
+    name: 'Talus / Rampe en pente',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 4.00, h: 0.50, d: 2.00 },
+    defaultColor: 'lawn',
+    defaultY: -0.50,
+    desc: 'Talus ou rampe inclinée descendant linéairement de y=h (-Z) vers y=0 (+Z), redimensionnable (Mode Plan).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const hw = w / 2;
+      const hd = d / 2;
+      // Prisme triangulaire fermé avec sommets dupliqués par face pour des normales nettes
+      const positions = new Float32Array([
+        // Face inclinée (normal vers +Y/+Z)
+        -hw, h, -hd,  -hw, 0, hd,   hw, 0, hd,
+        -hw, h, -hd,   hw, 0, hd,   hw, h, -hd,
+        // Face arrière (-Z, verticale)
+        -hw, 0, -hd,   hw, 0, -hd,  hw, h, -hd,
+        -hw, 0, -hd,   hw, h, -hd, -hw, h, -hd,
+        // Face inférieure (y = 0)
+        -hw, 0, -hd,  -hw, 0, hd,   hw, 0, hd,
+        -hw, 0, -hd,   hw, 0, hd,   hw, 0, -hd,
+        // Flanc gauche (-X)
+        -hw, 0, -hd,  -hw, h, -hd, -hw, 0, hd,
+        // Flanc droit (+X)
+         hw, 0, -hd,   hw, 0, hd,   hw, h, -hd,
+      ]);
+      const uvs = new Float32Array([
+        0, 0,  0, 1,  1, 1,   0, 0,  1, 1,  1, 0,
+        0, 0,  1, 0,  1, 1,   0, 0,  1, 1,  0, 1,
+        0, 0,  0, 1,  1, 1,   0, 0,  1, 1,  1, 0,
+        0, 0,  0, 1,  1, 0,
+        0, 0,  1, 0,  0, 1,
+      ]);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geom.computeVertexNormals();
+      const mesh = new THREE.Mesh(geom, primaryMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      g.add(mesh);
+      return g;
+    }
+  },
+
+  muret_soutenement: {
+    type: 'muret_soutenement',
+    name: 'Muret de soutènement + chaperon',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 3.00, h: 0.55, d: 0.28 },
+    defaultColor: 'wallExt',
+    defaultY: -0.50,
+    desc: 'Muret de soutènement enduit coiffé d\'un chaperon débordant terre cuite (Mode Plan).',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const capH = Math.min(0.055, h * 0.16);
+      const overhang = Math.min(0.025, d * 0.14);
+      const bodyH = Math.max(0.04, h - capH);
+      g.add(box(-w / 2, w / 2, 0, bodyH, -d / 2, d / 2, primaryMat));
+      g.add(box(-w / 2 - overhang, w / 2 + overhang, bodyH + 0.002, h, -d / 2 - overhang, d / 2 + overhang, MAT.terracotta));
+      return g;
+    }
+  },
+
+  bordure_jardin: {
+    type: 'bordure_jardin',
+    name: 'Bordure extérieure',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 2.00, h: 0.12, d: 0.08 },
+    defaultColor: 'concreteBlock',
+    defaultY: -0.50,
+    desc: 'Bordure béton ou pierre délimitant pelouse, gravier ou allée (Mode Plan).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      return g;
+    }
+  },
+
+  escalier_exterieur_dalle: {
+    type: 'escalier_exterieur_dalle',
+    name: 'Escalier extérieur carrelé',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 2.20, h: 0.50, d: 1.20 },
+    defaultColor: 'pavingBeige',
+    defaultY: -0.50,
+    desc: 'Escalier extérieur carrelé à nombre de marches adaptatif descendant vers +Z (Mode Plan).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      const steps = Math.max(2, Math.round(h / 0.17));
+      const sd = d / steps;
+      const gap = 0.001;
+      for (let i = 0; i < steps; i++) {
+        const sh = ((steps - i) / steps) * h;
+        const z1 = -d / 2 + i * sd;
+        const z2 = i === steps - 1 ? d / 2 : z1 + sd - gap;
+        g.add(box(-w / 2, w / 2, 0, sh, z1, z2, primaryMat));
+      }
+      return g;
+    }
+  },
+
+  // =======================================================================
+  // NOUVEAUX ASSETS EXTÉRIEURS (NOUVELLES RÉFÉRENCES)
+  // =======================================================================
+  trampoline_filet: {
+    type: 'trampoline_filet',
+    name: 'Trampoline avec filet',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 3.05, h: 2.40, d: 3.05 },
+    defaultColor: 'charcoal',
+    desc: 'Trampoline rond avec tapis de saut, coussin périphérique, pieds métal, poteaux et filet de sécurité.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const r = Math.min(w, d) / 2;
+      const matY = Math.min(0.68, h * 0.30);
+      const padH = 0.045;
+      const legR = Math.min(0.024, r * 0.025);
+      const poleCount = 6;
+
+      // 6 pieds métal + 6 poteaux verticaux jusqu'en haut du filet
+      for (let i = 0; i < poleCount; i++) {
+        const ang = (i / poleCount) * Math.PI * 2;
+        const px = Math.cos(ang) * (r - legR - 0.02);
+        const pz = Math.sin(ang) * (r - legR - 0.02);
+        g.add(cyl(legR, legR, matY, 8, px, matY / 2, pz, MAT.silver));
+        g.add(cyl(legR * 0.85, legR * 0.85, h - matY, 8, px, matY + (h - matY) / 2, pz, MAT.blackMetal));
+      }
+
+      // Coussin périphérique de protection
+      const padRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(r, r, padH, 28, 1, false),
+        MAT.aluBlue
+      );
+      padRing.position.set(0, matY, 0);
+      padRing.castShadow = true;
+      padRing.receiveShadow = true;
+      g.add(padRing);
+
+      // Tapis de saut circulaire central légèrement rehaussé (+3 mm)
+      const jumpR = Math.max(0.2, r * 0.80);
+      g.add(cyl(jumpR, jumpR, 0.02, 28, 0, matY + padH / 2 + 0.008, 0, primaryMat));
+
+      // Filet de sécurité cylindrique translucide
+      const netH = Math.max(0.4, h - matY - padH / 2 - 0.04);
+      const netCyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(r - 0.04, r - 0.04, netH, 24, 1, true),
+        MAT.netMesh
+      );
+      netCyl.position.set(0, matY + padH / 2 + netH / 2, 0);
+      g.add(netCyl);
+
+      // Cercle supérieur de maintien du filet
+      const topRim = new THREE.Mesh(
+        new THREE.TorusGeometry(r - 0.04, Math.min(0.018, legR), 8, 28),
+        MAT.blackMetal
+      );
+      topRim.rotation.x = Math.PI / 2;
+      topRim.position.set(0, h - 0.03, 0);
+      g.add(topRim);
+      return g;
+    }
+  },
+
+  portique_balancoire: {
+    type: 'portique_balancoire',
+    name: 'Portique balançoire bois',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 3.20, h: 2.30, d: 2.10 },
+    defaultColor: 'mediumOak',
+    desc: 'Portique bois avec 4 montants en A, poutre faîtière, 2 balançoires suspendues et corde à nœuds.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const postR = Math.min(0.05, w * 0.022, d * 0.03);
+      const beamY = h - postR;
+      const spreadX = w * 0.36;
+      const halfSpanZ = Math.max(0.25, d / 2 - postR);
+      const up = new THREE.Vector3(0, 1, 0);
+
+      // Traverse supérieure horizontale
+      const beam = cyl(postR * 1.05, postR * 1.05, w * 0.96, 12, 0, beamY, 0, primaryMat);
+      beam.rotation.z = Math.PI / 2;
+      g.add(beam);
+
+      // 4 montants bois inclinés en A (2 paires) + jonctions métal
+      [-spreadX, spreadX].forEach((ax) => {
+        [-halfSpanZ, halfSpanZ].forEach((bz) => {
+          const botPt = new THREE.Vector3(ax, 0, bz);
+          const topPt = new THREE.Vector3(ax, beamY, 0);
+          const dir = new THREE.Vector3().subVectors(topPt, botPt);
+          const mid = new THREE.Vector3().addVectors(topPt, botPt).multiplyScalar(0.5);
+          const leg = cyl(postR * 0.85, postR * 0.92, dir.length(), 10, mid.x, mid.y, mid.z, primaryMat);
+          leg.quaternion.setFromUnitVectors(up, dir.normalize());
+          g.add(leg);
+        });
+        g.add(box(ax - 0.08, ax + 0.08, beamY - 0.10, beamY + 0.08, -0.09, 0.09, MAT.shutterWood));
+      });
+
+      // 2 balançoires suspendues (sièges + cordes)
+      const seatY = h * 0.24;
+      const swingPositions = [-w * 0.20, w * 0.06];
+      const swingW = Math.min(0.42, w * 0.14);
+      const ropeH = Math.max(0.2, beamY - seatY - 0.02);
+      swingPositions.forEach((sx) => {
+        g.add(box(sx - swingW / 2, sx + swingW / 2, seatY, seatY + 0.035, -0.10, 0.10, MAT.wallPink));
+        g.add(cyl(0.008, 0.008, ropeH, 6, sx - swingW * 0.42, seatY + 0.035 + ropeH / 2, 0, MAT.fabricBeige));
+        g.add(cyl(0.008, 0.008, ropeH, 6, sx + swingW * 0.42, seatY + 0.035 + ropeH / 2, 0, MAT.fabricBeige));
+      });
+
+      // Corde à nœuds à droite
+      const ropeX = w * 0.28;
+      const climbH = Math.max(0.3, beamY - 0.32);
+      g.add(cyl(0.014, 0.014, climbH, 8, ropeX, 0.32 + climbH / 2, 0, MAT.fabricBeige));
+      for (let k = 0; k < 3; k++) {
+        const knot = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), MAT.fabricBeige);
+        knot.position.set(ropeX, 0.50 + k * 0.42, 0);
+        g.add(knot);
+      }
+      return g;
+    }
+  },
+
+  panier_basket: {
+    type: 'panier_basket',
+    name: 'Panier de basket',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 1.10, h: 2.90, d: 1.35 },
+    defaultColor: 'blackMetal',
+    desc: 'Panier de basket sur pied lesté avec panneau noir, carré cible blanc, arceau orange et filet.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const baseH = Math.min(0.18, h * 0.08);
+      const baseW = Math.min(0.75, w * 0.72);
+      const baseD = Math.min(1.05, d * 0.78);
+      const poleZ = -d * 0.22;
+      const poleTop = h - 0.32;
+      const boardW = Math.min(1.10, w);
+      const boardH = Math.min(0.72, h * 0.26);
+      const boardTopY = h;
+      const boardBotY = boardTopY - boardH;
+      const boardZ = poleZ + Math.min(0.42, d * 0.30);
+
+      // Socle lesté
+      g.add(box(-baseW / 2, baseW / 2, 0, baseH, -d / 2, -d / 2 + baseD, MAT.charcoal));
+      // Mât vertical + bras de déport
+      g.add(cyl(0.036, 0.042, poleTop - baseH, 10, 0, baseH + (poleTop - baseH) / 2, poleZ, primaryMat));
+      g.add(box(-0.035, 0.035, boardBotY + 0.14, boardBotY + 0.20, poleZ, boardZ - 0.02, primaryMat));
+
+      // Panneau rectangulaire noir
+      g.add(box(-boardW / 2, boardW / 2, boardBotY, boardTopY, boardZ - 0.025, boardZ, primaryMat));
+      // Carré cible blanc en relief (+4 mm anti Z-fighting)
+      const sqW = boardW * 0.40;
+      const sqH = boardH * 0.42;
+      const sqY1 = boardBotY + 0.10;
+      const sqY2 = sqY1 + sqH;
+      const sqZ1 = boardZ + 0.004;
+      const sqZ2 = boardZ + 0.012;
+      const lw = 0.024;
+      g.add(box(-sqW / 2, sqW / 2, sqY1, sqY1 + lw, sqZ1, sqZ2, MAT.whiteFrame));
+      g.add(box(-sqW / 2, sqW / 2, sqY2 - lw, sqY2, sqZ1, sqZ2, MAT.whiteFrame));
+      g.add(box(-sqW / 2, -sqW / 2 + lw, sqY1 + lw, sqY2 - lw, sqZ1, sqZ2, MAT.whiteFrame));
+      g.add(box(sqW / 2 - lw, sqW / 2, sqY1 + lw, sqY2 - lw, sqZ1, sqZ2, MAT.whiteFrame));
+
+      // Arceau orange + filet blanc
+      const rimR = Math.min(0.22, w * 0.22, d * 0.20);
+      const rimZ = boardZ + rimR + 0.08;
+      const rimY = sqY1;
+      g.add(box(-0.04, 0.04, rimY - 0.02, rimY + 0.02, boardZ, boardZ + 0.08, MAT.hoopOrange));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(rimR, 0.016, 10, 22), MAT.hoopOrange);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(0, rimY, rimZ);
+      rim.castShadow = true;
+      g.add(rim);
+
+      const net = new THREE.Mesh(
+        new THREE.CylinderGeometry(rimR * 0.96, rimR * 0.52, 0.36, 14, 1, true),
+        MAT.whiteFrame
+      );
+      net.position.set(0, rimY - 0.18, rimZ);
+      g.add(net);
+      return g;
+    }
+  },
+
+  jardiniere_rectangulaire: {
+    type: 'jardiniere_rectangulaire',
+    name: 'Jardinière rectangulaire',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 1.00, h: 1.25, d: 0.42 },
+    defaultColor: 'charcoal',
+    desc: 'Bac jardinière rectangulaire anthracite avec terreau et arbuste feuillu.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const potH = Math.min(0.42, h * 0.36);
+      const rimT = Math.min(0.03, w * 0.06, d * 0.08);
+      // Bac extérieur
+      g.add(box(-w / 2, w / 2, 0, potH, -d / 2, d / 2, primaryMat));
+      // Terreau sombre en léger retrait vertical (évite la coplanarité)
+      g.add(box(-w / 2 + rimT, w / 2 - rimT, potH - 0.03, potH + 0.004, -d / 2 + rimT, d / 2 - rimT, MAT.darkWood));
+      // Tronc et feuillage de l'arbuste
+      const trunkH = Math.max(0.18, (h - potH) * 0.45);
+      g.add(cyl(0.025, 0.035, trunkH, 8, -w * 0.08, potH + trunkH / 2, 0, MAT.mediumOak));
+      g.add(cyl(0.02, 0.028, trunkH * 0.8, 8, w * 0.16, potH + trunkH * 0.4, 0, MAT.mediumOak));
+      const r1 = Math.min(w * 0.34, d * 0.85, (h - potH) * 0.40);
+      const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(r1, 1), MAT.foliageLight);
+      crown1.position.set(-w * 0.08, potH + trunkH + r1 * 0.55, 0);
+      crown1.castShadow = true;
+      g.add(crown1);
+      const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(r1 * 0.72, 1), MAT.foliageDark);
+      crown2.position.set(w * 0.20, potH + trunkH * 0.85 + r1 * 0.40, 0);
+      crown2.castShadow = true;
+      g.add(crown2);
+      return g;
+    }
+  },
+
+  recuperateur_eau: {
+    type: 'recuperateur_eau',
+    name: 'Récupérateur d\'eau mural',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 0.80, h: 1.85, d: 0.50 },
+    defaultColor: 'wallInt',
+    desc: 'Cuve murale verticale de récupération d\'eau de pluie à nervures horizontales et robinet bas.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      // Corps principal
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      // Nervures horizontales en léger relief (+1 cm en façade)
+      const ribs = 6;
+      for (let i = 1; i < ribs; i++) {
+        const ry = (i / ribs) * h;
+        g.add(box(-w / 2 + 0.02, w / 2 - 0.02, ry - 0.015, ry + 0.015, d / 2 + 0.002, d / 2 + 0.014, MAT.fabricBeige));
+      }
+      // Robinet bas en façade
+      g.add(cyl(0.022, 0.022, 0.09, 10, 0, Math.min(0.28, h * 0.16), d / 2 + 0.045, MAT.silver).rotateX(Math.PI / 2));
+      // Bouchon de visite supérieur
+      g.add(cyl(0.08, 0.08, 0.03, 14, 0, h + 0.015, 0, MAT.fabricBeige));
+      return g;
+    }
+  },
+
+  unite_clim_ext: {
+    type: 'unite_clim_ext',
+    name: 'Unité extérieure clim / PAC',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 0.82, h: 0.62, d: 0.34 },
+    defaultColor: 'whiteFrame',
+    desc: 'Groupe extérieur de climatisation ou pompe à chaleur avec grille ventilateur sombre et pieds supports.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const footH = Math.min(0.08, h * 0.14);
+      const bodyH = Math.max(0.15, h - footH);
+      // Pattes de support au sol
+      [-w * 0.36, w * 0.36].forEach((fx) => {
+        g.add(box(fx - 0.035, fx + 0.035, 0, footH, -d / 2 + 0.02, d / 2 - 0.02, MAT.charcoal));
+      });
+      // Caisson blanc
+      g.add(box(-w / 2, w / 2, footH, h, -d / 2, d / 2, primaryMat));
+      // Grille ventilateur sombre en façade (+4 mm anti Z-fighting)
+      const fanR = Math.min(bodyH * 0.36, w * 0.24);
+      const fan = cyl(fanR, fanR, 0.012, 20, -w * 0.14, footH + bodyH * 0.50, d / 2 + 0.010, MAT.charcoal);
+      fan.rotation.x = Math.PI / 2;
+      g.add(fan);
+      // Volet technique latéral droit
+      g.add(box(w * 0.20, w * 0.46, footH + 0.06, h - 0.06, d / 2 + 0.004, d / 2 + 0.012, MAT.rearFurniture));
+      return g;
+    }
+  },
+
+  composteur_jardin: {
+    type: 'composteur_jardin',
+    name: 'Composteur de jardin',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 0.80, h: 0.90, d: 0.80 },
+    defaultColor: 'teal',
+    desc: 'Bac composteur carré à parois nervurées ventilées et couvercle supérieur.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const lidH = Math.min(0.06, h * 0.08);
+      const bodyH = Math.max(0.20, h - lidH);
+      g.add(box(-w / 2, w / 2, 0, bodyH, -d / 2, d / 2, primaryMat));
+      // Couvercle débordant légèrement avec léger jeu vertical
+      g.add(box(-w / 2 - 0.02, w / 2 + 0.02, bodyH + 0.003, h, -d / 2 - 0.02, d / 2 + 0.02, MAT.charcoal));
+      // Trappe d'extraction basse en façade (+5 mm)
+      g.add(box(-w * 0.32, w * 0.32, 0.06, bodyH * 0.34, d / 2 + 0.005, d / 2 + 0.018, MAT.charcoal));
+      return g;
+    }
+  },
+
+  brise_vue_cloture: {
+    type: 'brise_vue_cloture',
+    name: 'Brise-vue / Clôture opaque',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 3.00, h: 1.60, d: 0.06 },
+    defaultColor: 'charcoal',
+    defaultY: -0.50,
+    desc: 'Panneau de clôture avec brise-vue sombre et poteaux régulièrement espacés (Mode Plan).',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const postW = Math.min(0.05, d);
+      g.add(box(-w / 2, w / 2, 0, h - 0.03, -d * 0.25, d * 0.25, primaryMat));
+      const posts = Math.max(2, Math.round(w / 2.0));
+      for (let i = 0; i <= posts; i++) {
+        const px = -w / 2 + (i / posts) * w;
+        const x1 = i === 0 ? -w / 2 : i === posts ? w / 2 - postW : px - postW / 2;
+        const x2 = x1 + postW;
+        g.add(box(x1, x2, 0, h, -postW / 2, postW / 2, MAT.silver));
+      }
+      return g;
+    }
+  },
+
+  haie_laurier: {
+    type: 'haie_laurier',
+    name: 'Haie / Massif laurier',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 2.20, h: 2.10, d: 0.95 },
+    defaultColor: 'foliageDark',
+    defaultY: -0.50,
+    desc: 'Massif de lauriers multi-troncs à feuillage étagé.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const stems = Math.max(3, Math.round(w / 0.65));
+      for (let i = 0; i < stems; i++) {
+        const frac = stems === 1 ? 0.5 : i / (stems - 1);
+        const sx = -w * 0.36 + frac * (w * 0.72);
+        const stemH = h * (0.38 + (i % 2) * 0.08);
+        g.add(cyl(0.025, 0.04, stemH, 8, sx, stemH / 2, 0, MAT.darkWood));
+        const r = Math.min(d * 0.48, w / stems * 0.72, h * 0.34);
+        const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), i % 2 === 0 ? primaryMat : MAT.foliageLight);
+        c1.position.set(sx, stemH + r * 0.65, (i % 2 === 0 ? -1 : 1) * d * 0.08);
+        c1.scale.set(1.05, 1.15, 0.95);
+        c1.castShadow = true;
+        c1.receiveShadow = true;
+        g.add(c1);
+      }
+      return g;
+    }
+  },
+
+  bordure_haie_basse: {
+    type: 'bordure_haie_basse',
+    name: 'Bordure haie basse',
+    category: 'exterieur',
+    layer: 'plan',
+    defaultDims: { w: 2.50, h: 0.45, d: 0.14 },
+    defaultColor: 'foliageDark',
+    defaultY: -0.50,
+    desc: 'Bandeau végétal bas longeant une retombée de terrasse ou un muret (Mode Plan).',
+    buildMesh(w, h, d, primaryMat) {
+      const g = new THREE.Group();
+      g.add(box(-w / 2, w / 2, 0, h, -d / 2, d / 2, primaryMat));
+      return g;
+    }
+  },
+
+  banc_entree_ext: {
+    type: 'banc_entree_ext',
+    name: 'Banc porte-chaussures extérieur',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 0.80, h: 0.48, d: 0.34 },
+    defaultColor: 'lightOak',
+    desc: 'Banc bois d\'entrée avec 2 étagères à lattes et coussin d\'assise bleu canard.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const legT = 0.035;
+      const cushionH = Math.min(0.06, h * 0.15);
+      const seatTop = h - cushionH;
+      // 4 pieds d'angle
+      [
+        [-w / 2 + legT / 2, -d / 2 + legT / 2],
+        [w / 2 - legT / 2, -d / 2 + legT / 2],
+        [-w / 2 + legT / 2, d / 2 - legT / 2],
+        [w / 2 - legT / 2, d / 2 - legT / 2],
+      ].forEach(([lx, lz]) => {
+        g.add(box(lx - legT / 2, lx + legT / 2, 0, seatTop, lz - legT / 2, lz + legT / 2, primaryMat));
+      });
+      // 2 étagères à lattes + plateau sous coussin
+      [0.10, 0.25].forEach((sy) => {
+        const slats = 4;
+        const innerD = d - legT * 2;
+        const gap = 0.012;
+        const sd = Math.max(0.02, (innerD - gap * (slats - 1)) / slats);
+        for (let i = 0; i < slats; i++) {
+          const z1 = -innerD / 2 + i * (sd + gap);
+          g.add(box(-w / 2 + legT, w / 2 - legT, sy, sy + 0.018, z1, z1 + sd, primaryMat));
+        }
+      });
+      g.add(box(-w / 2 + 0.005, w / 2 - 0.005, seatTop - 0.025, seatTop, -d / 2 + 0.005, d / 2 - 0.005, primaryMat));
+      // Coussin bleu canard au-dessus (+2 mm jeu anti Z-fighting)
+      g.add(box(-w / 2 + 0.01, w / 2 - 0.01, seatTop + 0.002, h, -d / 2 + 0.01, d / 2 - 0.01, MAT.teal));
+      return g;
+    }
+  },
+
+  table_housse_ext: {
+    type: 'table_housse_ext',
+    name: 'Table extérieure avec housse',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 2.20, h: 0.78, d: 1.05 },
+    defaultColor: 'sofaGray',
+    desc: 'Table de terrasse recouverte de sa housse de protection grise.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      // Volume principal de la housse avec base légèrement rentrée
+      g.add(box(-w / 2, w / 2, 0.04, h, -d / 2, d / 2, primaryMat));
+      // Bandeau inférieur plus sombre (bas de housse / élastique)
+      g.add(box(-w / 2 + 0.01, w / 2 - 0.01, 0, 0.04, -d / 2 + 0.01, d / 2 - 0.01, MAT.charcoal));
       return g;
     }
   },

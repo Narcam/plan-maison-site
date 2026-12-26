@@ -141,7 +141,10 @@
           </div>
           <div class="flex items-center justify-between text-[11px] text-slate-500">
             <span>Orientation</span>
-            <span class="px-1.5 py-0.5 rounded bg-slate-200/80 font-bold text-slate-700">N ↑ / S ↓</span>
+            <span
+              class="px-1.5 py-0.5 rounded bg-slate-200/80 font-bold text-slate-700"
+              title="Nord (-Z) : Garage • Est (+X) : Chambres • Sud (+Z) : Terrasse • Ouest (-X) : Parking"
+            >N ↑ · E → · S ↓ · O ←</span>
           </div>
           <div id="drive-updated-row" class="hidden flex items-center justify-between text-[11px] text-slate-500">
             <span>Mise à jour Drive</span>
@@ -239,6 +242,25 @@
         </div>
       </details>
     </div>
+  </div>
+
+  <!-- Dynamic Compass HUD (N: -Z Garage, E: +X Chambres, S: +Z Terrasse, O: -X Parking) -->
+  <div
+    id="compass-widget"
+    class="compass-hud fixed z-20 pointer-events-none glass-panel rounded-full w-14 h-14 flex items-center justify-center"
+    aria-label="Boussole d'orientation (Nord côté garage, Est côté chambres)"
+    title="Nord (-Z) : Garage • Est (+X) : Chambres • Sud (+Z) : Terrasse • Ouest (-X) : Parking"
+  >
+    <svg id="compass-dial" viewBox="0 0 64 64" class="w-12 h-12" aria-hidden="true">
+      <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(15,23,42,0.16)" stroke-width="1.5" />
+      <polygon points="32,12 27.5,32 36.5,32" fill="#dc2626" />
+      <polygon points="32,52 27.5,32 36.5,32" fill="#64748b" />
+      <circle cx="32" cy="32" r="2.5" fill="#0f172a" />
+      <text x="32" y="10" text-anchor="middle" font-size="9" font-weight="800" fill="#dc2626">N</text>
+      <text x="56" y="35" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">E</text>
+      <text x="32" y="61" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">S</text>
+      <text x="8" y="35" text-anchor="middle" font-size="8.5" font-weight="700" fill="#334155">O</text>
+    </svg>
   </div>
 
   <!-- Bottom Status / Shortcut Bar (hidden on mobile < 768px) -->
@@ -348,11 +370,18 @@
             <input type="checkbox" id="toggle-move-y" class="w-3.5 h-3.5 accent-slate-900" />
             <span>Autoriser déplacement vertical (Y)</span>
           </label>
+          <label class="flex items-center gap-2 text-[11px] cursor-pointer">
+            <input type="checkbox" id="toggle-follow-ground" checked class="w-3.5 h-3.5 accent-slate-900" />
+            <span>Suivre le dénivelé du sol</span>
+          </label>
         </div>
 
         <!-- Position (m) -->
         <div class="space-y-1">
-          <span class="text-[10px] font-bold text-slate-500 uppercase">Position (mètres)</span>
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[10px] font-bold text-slate-500 uppercase">Position (mètres)</span>
+            <button id="btn-snap-ground" type="button" title="Aligner la hauteur Y sur le sol ou palier sous-jacent" class="px-1.5 py-0.5 rounded-md bg-white/90 hover:bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 whitespace-nowrap">⬇ Poser au sol</button>
+          </div>
           <div class="grid grid-cols-3 gap-1.5">
             <label class="flex flex-col">
               <span class="text-[10px] text-slate-500">X (O→E)</span>

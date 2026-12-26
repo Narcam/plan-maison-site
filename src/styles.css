@@ -59,6 +59,18 @@ canvas {
   padding-right: max(0.75rem, env(safe-area-inset-right));
 }
 
+.compass-hud {
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  right: max(0.75rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 768px) {
+  .compass-hud {
+    bottom: 3rem;
+    right: max(0.75rem, env(safe-area-inset-right));
+  }
+}
+
 .camera-strip {
   overflow-x: auto;
   flex-wrap: nowrap;
