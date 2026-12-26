@@ -955,8 +955,8 @@ export const CATALOG: Record<string, CatalogItemDef> = {
     name: 'Meubles hauts cuisine',
     category: 'cuisine',
     defaultDims: { w: 1.88, h: 0.75, d: 0.35 },
-    defaultColor: 'charcoal',
-    desc: 'Caisson haut suspendu en bois marron avec portes noires en façade et étagères ouvertes bois.',
+    defaultColor: 'lightOak',
+    desc: 'Caisson haut suspendu bois (modifiable) avec portes noires fixes en façade et étagères ouvertes bois.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
       const baseY = 1.50;
@@ -965,9 +965,9 @@ export const CATALOG: Record<string, CatalogItemDef> = {
       const doorT = Math.min(0.022, d * 0.12);
       const zGap = 0.006;
       const carcassFrontZ = d / 2 - doorT - zGap;
-      // Caisson gauche en bois marron (côtés, dessus, dessous, fond)
-      g.add(box(-w / 2, splitX, baseY, baseY + h, -d / 2, carcassFrontZ, MAT.darkWood));
-      // Seules les portes en façade utilisent primaryMat (noir/anthracite par défaut) avec décalage Z anti Z-fighting
+      // Caisson gauche piloté par primaryMat (bois clair par défaut)
+      g.add(box(-w / 2, splitX, baseY, baseY + h, -d / 2, carcassFrontZ, primaryMat));
+      // Portes en façade fixes en noir (MAT.charcoal) avec décalage Z anti Z-fighting
       const doorCount = Math.max(2, Math.round(cabW / 0.55));
       const doorGap = 0.006;
       const doorMargin = Math.min(0.008, cabW * 0.03, h * 0.03);
@@ -984,14 +984,14 @@ export const CATALOG: Record<string, CatalogItemDef> = {
             baseY + h - doorMargin,
             carcassFrontZ + zGap,
             d / 2,
-            primaryMat
+            MAT.charcoal
           )
         );
       }
-      // Étagères ouvertes bois à droite (décalées de 2 mm pour éviter la coplanarité avec le flanc du caisson)
+      // Étagères ouvertes bois à droite pilotées par primaryMat (décalées de 2 mm pour éviter la coplanarité avec le flanc du caisson)
       const shelfStartX = splitX + 0.002;
       if (w / 2 > shelfStartX + 0.02) {
-        g.add(box(shelfStartX, w / 2, baseY, baseY + 0.04, -d / 2, d / 2 - 0.02, MAT.lightOak));
+        g.add(box(shelfStartX, w / 2, baseY, baseY + 0.04, -d / 2, d / 2 - 0.02, primaryMat));
         g.add(
           box(
             shelfStartX,
@@ -1000,7 +1000,7 @@ export const CATALOG: Record<string, CatalogItemDef> = {
             baseY + h * 0.54,
             -d / 2,
             d / 2 - 0.02,
-            MAT.lightOak
+            primaryMat
           )
         );
       }
