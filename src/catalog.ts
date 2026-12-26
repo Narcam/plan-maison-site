@@ -71,6 +71,51 @@ function cyl(
   return mesh;
 }
 
+function createRoundedRectShape(width: number, depth: number, radius: number): THREE.Shape {
+  const hw = width / 2;
+  const hd = depth / 2;
+  const r = Math.max(0.002, Math.min(radius, hw * 0.9, hd * 0.9));
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hd);
+  shape.lineTo(hw - r, -hd);
+  shape.quadraticCurveTo(hw, -hd, hw, -hd + r);
+  shape.lineTo(hw, hd - r);
+  shape.quadraticCurveTo(hw, hd, hw - r, hd);
+  shape.lineTo(-hw + r, hd);
+  shape.quadraticCurveTo(-hw, hd, -hw, hd - r);
+  shape.lineTo(-hw, -hd + r);
+  shape.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+  return shape;
+}
+
+function addStrut(
+  g: THREE.Group,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  radius: number,
+  mat: THREE.Material,
+  segs = 10
+): THREE.Mesh {
+  const dir = new THREE.Vector3().subVectors(to, from);
+  const len = Math.max(0.005, dir.length());
+  const mid = new THREE.Vector3().addVectors(from, to).multiplyScalar(0.5);
+  const mesh = cyl(radius, radius, len, segs, mid.x, mid.y, mid.z, mat);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  g.add(mesh);
+  return mesh;
+}
+
+function clampGeomBottomY(geom: THREE.BufferGeometry, minY = 0): void {
+  const pos = geom.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) < minY) {
+      pos.setY(i, minY);
+    }
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+}
+
 export const CATEGORIES: CatalogCategory[] = [
   { id: 'all', label: 'Tout' },
   { id: 'sdb', label: 'SDB' },
@@ -1536,20 +1581,272 @@ export const CATALOG: Record<string, CatalogItemDef> = {
 
   car: {
     type: 'car',
-    name: 'Voiture (Garage)',
+    name: 'Voiture citadine',
     category: 'exterieur',
-    defaultDims: { w: 3.90, h: 1.30, d: 1.60 },
-    defaultColor: 'silver',
-    desc: 'Silhouette de voiture pour le garage.',
+    layer: 'furniture',
+    defaultDims: { w: 3.62, h: 1.54, d: 1.65 },
+    defaultColor: 'carSlate',
+    desc: 'Voiture citadine compacte à hayon quasi vertical, vitres teintées, rétroviseurs et jantes alliage.',
     buildMesh(w, h, d, primaryMat, MAT) {
       const g = new THREE.Group();
-      g.add(box(-w / 2, w / 2, 0.20, h * 0.65, -d / 2, d / 2, primaryMat));
-      g.add(box(-w * 0.28, w * 0.26, h * 0.65, h, -d * 0.42, d * 0.42, MAT.glass));
-      [[-w * 0.30, -d * 0.48], [w * 0.30, -d * 0.48], [-w * 0.30, d * 0.48], [w * 0.30, d * 0.48]].forEach(([wx, wz]) => {
-        const wheel = cyl(0.28, 0.28, 0.16, 16, wx, 0.28, wz, MAT.charcoal);
-        wheel.rotation.x = Math.PI / 2;
-        g.add(wheel);
+      const wheelR = Math.min(h * 0.215, w * 0.088, 0.34);
+      const tireW = Math.min(d * 0.13, 0.21);
+      const wheelZ = Math.max(0.05, d / 2 - tireW / 2 - 0.008);
+      const frontAxleX = w * 0.335;
+      const rearAxleX = -w * 0.335;
+
+      const bodyOuterZ = Math.max(0.08, wheelZ - tireW * 0.18);
+      const bevelZ = Math.min(0.04, bodyOuterZ * 0.10);
+      const bevelXY = Math.min(0.032, w * 0.011, h * 0.024);
+      const bodyExtrudeD = Math.max(0.08, (bodyOuterZ - bevelZ) * 2);
+
+      const bodyBot = wheelR * 0.54;
+      const beltY = h * 0.565;
+      const roofY = h * 0.945 - bevelXY;
+
+      // Silhouette latérale compacte (avant +X, hayon quasi vertical -X)
+      const bodyShape = new THREE.Shape();
+      bodyShape.moveTo(-w * 0.455 + bevelXY, bodyBot + 0.03);
+      bodyShape.lineTo(w * 0.445 - bevelXY, bodyBot + 0.015);
+      bodyShape.quadraticCurveTo(w * 0.485 - bevelXY, bodyBot + 0.03, w * 0.485 - bevelXY, bodyBot + 0.11);
+      bodyShape.lineTo(w * 0.478 - bevelXY, h * 0.41);
+      bodyShape.quadraticCurveTo(w * 0.468 - bevelXY, h * 0.48, w * 0.425, h * 0.51);
+      bodyShape.lineTo(w * 0.275, beltY);
+      bodyShape.lineTo(w * 0.065, roofY - 0.022);
+      bodyShape.quadraticCurveTo(-w * 0.12, roofY + 0.012, -w * 0.355, roofY - 0.028);
+      bodyShape.quadraticCurveTo(-w * 0.405, roofY - 0.048, -w * 0.435, h * 0.72);
+      bodyShape.lineTo(-w * 0.476 + bevelXY, h * 0.45);
+      bodyShape.lineTo(-w * 0.482 + bevelXY, bodyBot + 0.11);
+      bodyShape.quadraticCurveTo(-w * 0.482 + bevelXY, bodyBot + 0.035, -w * 0.455 + bevelXY, bodyBot + 0.03);
+
+      const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyExtrudeD,
+        bevelEnabled: true,
+        bevelThickness: bevelZ,
+        bevelSize: bevelXY,
+        bevelSegments: 2,
+        curveSegments: 8,
       });
+      bodyGeom.translate(0, 0, -bodyExtrudeD / 2);
+      const bodyMesh = new THREE.Mesh(bodyGeom, primaryMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      g.add(bodyMesh);
+
+      // Soubassement sombre central et bas de caisse latéraux (non coplanaires)
+      g.add(box(-w * 0.44, w * 0.44, bodyBot - 0.015, bodyBot + 0.015, -bodyOuterZ * 0.88, bodyOuterZ * 0.88, MAT.charcoal));
+      [-1, 1].forEach((side) => {
+        const zBase = side * bodyOuterZ;
+        g.add(
+          box(
+            rearAxleX + wheelR * 1.06,
+            frontAxleX - wheelR * 1.06,
+            bodyBot + 0.01,
+            bodyBot + 0.055,
+            side > 0 ? zBase - 0.008 : zBase - 0.012,
+            side > 0 ? zBase + 0.012 : zBase + 0.008,
+            MAT.charcoal
+          )
+        );
+      });
+
+      // Pare-chocs avant (+X) et arrière (-X) + calandre discrète
+      const bumpHalfZ = bodyOuterZ * 0.94;
+      g.add(box(w * 0.458, w * 0.495, bodyBot + 0.025, h * 0.29, -bumpHalfZ, bumpHalfZ, primaryMat));
+      g.add(box(w * 0.478, w * 0.498, bodyBot + 0.055, h * 0.22, -bumpHalfZ * 0.62, bumpHalfZ * 0.62, MAT.blackMetal));
+      // Calandre supérieure entre phares
+      g.add(box(w * 0.466, w * 0.486, h * 0.34, h * 0.405, -bumpHalfZ * 0.48, bumpHalfZ * 0.48, MAT.blackMetal));
+      g.add(box(w * 0.486, w * 0.491, h * 0.365, h * 0.382, -bumpHalfZ * 0.40, bumpHalfZ * 0.40, MAT.chrome));
+
+      // Pare-chocs arrière et diffuseur noir discret
+      g.add(box(-w * 0.495, -w * 0.458, bodyBot + 0.03, h * 0.31, -bumpHalfZ, bumpHalfZ, primaryMat));
+      g.add(box(-w * 0.498, -w * 0.480, bodyBot + 0.04, h * 0.14, -bumpHalfZ * 0.70, bumpHalfZ * 0.70, MAT.charcoal));
+
+      // Pare-brise incliné en verre teinté (décalé selon la normale pour zéro Z-fighting)
+      const wsX1 = w * 0.275;
+      const wsY1 = beltY;
+      const wsX2 = w * 0.065;
+      const wsY2 = roofY - 0.022;
+      const wsDx = wsX2 - wsX1;
+      const wsDy = wsY2 - wsY1;
+      const wsLen = Math.hypot(wsDx, wsDy) * 0.90;
+      const wsAngle = Math.atan2(wsDy, wsDx);
+      const wsNormLen = Math.max(0.001, Math.hypot(wsDx, wsDy));
+      const wsNx = -wsDy / wsNormLen;
+      const wsNy = wsDx / wsNormLen;
+      const wsSign = wsNx >= 0 ? 1 : -1;
+      const wsOff = bevelXY + 0.014;
+      const wsMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(wsLen, 0.018, bodyOuterZ * 1.62),
+        MAT.tintedGlass
+      );
+      wsMesh.position.set((wsX1 + wsX2) / 2 + wsSign * wsNx * wsOff, (wsY1 + wsY2) / 2 + wsSign * wsNy * wsOff, 0);
+      wsMesh.rotation.z = wsAngle;
+      wsMesh.castShadow = true;
+      g.add(wsMesh);
+
+      // Hayon arrière vitré noir brillant (signature citadine compacte)
+      const rwX1 = -w * 0.365;
+      const rwY1 = roofY - 0.036;
+      const rwX2 = -w * 0.472;
+      const rwY2 = h * 0.46;
+      const rwDx = rwX2 - rwX1;
+      const rwDy = rwY2 - rwY1;
+      const rwLen = Math.hypot(rwDx, rwDy) * 0.92;
+      const rwAngle = Math.atan2(rwDy, rwDx);
+      const rwNormLen = Math.max(0.001, Math.hypot(rwDx, rwDy));
+      const rwNx = -rwDy / rwNormLen;
+      const rwNy = rwDx / rwNormLen;
+      const rwSign = rwNx <= 0 ? 1 : -1;
+      const rwOff = bevelXY + 0.016;
+      const rwMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(rwLen, 0.02, bodyOuterZ * 1.56),
+        MAT.tintedGlass
+      );
+      rwMesh.position.set((rwX1 + rwX2) / 2 + rwSign * rwNx * rwOff, (rwY1 + rwY2) / 2 + rwSign * rwNy * rwOff, 0);
+      rwMesh.rotation.z = rwAngle;
+      rwMesh.castShadow = true;
+      g.add(rwMesh);
+
+      // Bandeau noir horizontal en bas de hayon arrière
+      g.add(box(-w * 0.490, -w * 0.466, h * 0.38, h * 0.46, -bodyOuterZ * 0.68, bodyOuterZ * 0.68, MAT.blackMetal));
+
+      // Vitres latérales teintées + montant central B + poignées + rétroviseurs
+      const winShape = new THREE.Shape();
+      winShape.moveTo(-w * 0.355, beltY + 0.03);
+      winShape.lineTo(w * 0.215, beltY + 0.03);
+      winShape.lineTo(w * 0.055, roofY - 0.065);
+      winShape.lineTo(-w * 0.335, roofY - 0.072);
+      winShape.closePath();
+      const winGeom = new THREE.ExtrudeGeometry(winShape, { depth: 0.01, bevelEnabled: false });
+
+      [-1, 1].forEach((side) => {
+        const winMesh = new THREE.Mesh(winGeom, MAT.tintedGlass);
+        winMesh.position.set(0, 0, side > 0 ? bodyOuterZ + 0.002 : -bodyOuterZ - 0.012);
+        g.add(winMesh);
+
+        // Montant central B sombre (décalé de 5 mm par rapport à la vitre)
+        const pillarZ1 = side > 0 ? bodyOuterZ + 0.010 : -bodyOuterZ - 0.018;
+        const pillarZ2 = side > 0 ? bodyOuterZ + 0.018 : -bodyOuterZ - 0.010;
+        g.add(box(-w * 0.085, -w * 0.055, beltY + 0.028, roofY - 0.064, pillarZ1, pillarZ2, MAT.charcoal));
+
+        // Poignées de portes avant discrètes
+        g.add(
+          box(
+            -w * 0.01,
+            w * 0.045,
+            beltY - h * 0.075,
+            beltY - h * 0.052,
+            side > 0 ? bodyOuterZ + 0.006 : -bodyOuterZ - 0.018,
+            side > 0 ? bodyOuterZ + 0.018 : -bodyOuterZ - 0.006,
+            MAT.blackMetal
+          )
+        );
+
+        // Rétroviseurs extérieurs (bras + coque noire brillante)
+        const mirOut = Math.min(d / 2 - 0.01, bodyOuterZ + 0.115);
+        const mirIn = bodyOuterZ - 0.005;
+        g.add(
+          box(
+            w * 0.155,
+            w * 0.185,
+            beltY + 0.015,
+            beltY + 0.04,
+            side > 0 ? mirIn : -mirOut * 0.94,
+            side > 0 ? mirOut * 0.94 : -mirIn,
+            MAT.blackMetal
+          )
+        );
+        g.add(
+          box(
+            w * 0.140,
+            w * 0.205,
+            beltY + 0.025,
+            beltY + 0.115,
+            side > 0 ? bodyOuterZ + 0.04 : -mirOut,
+            side > 0 ? mirOut : -bodyOuterZ - 0.04,
+            MAT.blackMetal
+          )
+        );
+      });
+
+      // Phares avant blancs (+X)
+      const lightZMin = bodyOuterZ * 0.46;
+      const lightZMax = bodyOuterZ * 0.88;
+      [-1, 1].forEach((side) => {
+        const z1 = side > 0 ? lightZMin : -lightZMax;
+        const z2 = side > 0 ? lightZMax : -lightZMin;
+        g.add(box(w * 0.448, w * 0.486, h * 0.355, h * 0.445, z1, z2, MAT.chrome));
+        g.add(box(w * 0.478, w * 0.491, h * 0.365, h * 0.435, z1 + 0.012, z2 - 0.012, MAT.ceramicWhite));
+      });
+
+      // Feux arrière rouges (-X) avec insert blanc de recul
+      const tailZMin = bodyOuterZ * 0.54;
+      const tailZMax = bodyOuterZ * 0.90;
+      [-1, 1].forEach((side) => {
+        const z1 = side > 0 ? tailZMin : -tailZMax;
+        const z2 = side > 0 ? tailZMax : -tailZMin;
+        g.add(box(-w * 0.492, -w * 0.460, h * 0.38, h * 0.52, z1, z2, MAT.ornamentRed));
+        g.add(box(-w * 0.496, -w * 0.486, h * 0.42, h * 0.47, z1 + 0.02, z2 - 0.02, MAT.whiteFrame));
+      });
+
+      // Petite antenne de toit arrière (plafonnée à h)
+      const antTop = Math.min(h, roofY + bevelXY + Math.min(0.11, h * 0.075));
+      if (antTop > roofY + bevelXY + 0.015) {
+        addStrut(
+          g,
+          new THREE.Vector3(-w * 0.25, roofY + bevelXY - 0.005, 0),
+          new THREE.Vector3(-w * 0.31, antTop, 0),
+          0.006,
+          MAT.blackMetal,
+          8
+        );
+      }
+
+      // 4 roues cylindriques (pneus noirs + jantes alliage grises décalées en Z)
+      const wheelCoords: [number, number][] = [
+        [rearAxleX, -wheelZ],
+        [frontAxleX, -wheelZ],
+        [rearAxleX, wheelZ],
+        [frontAxleX, wheelZ],
+      ];
+      wheelCoords.forEach(([wx, wz]) => {
+        const side = wz >= 0 ? 1 : -1;
+        const tire = cyl(wheelR, wheelR, tireW, 24, wx, wheelR, wz, MAT.charcoal);
+        tire.rotation.x = Math.PI / 2;
+        g.add(tire);
+
+        // Jante alliage grise sur la face extérieure
+        const rimR = wheelR * 0.66;
+        const rimZ = wz + side * (tireW / 2 + 0.003);
+        const rim = cyl(rimR, rimR, 0.006, 20, wx, wheelR, rimZ, MAT.silver);
+        rim.rotation.x = Math.PI / 2;
+        g.add(rim);
+
+        // Disque central sombre en retrait visuel pour relief
+        const innerR = wheelR * 0.48;
+        const innerZ = wz + side * (tireW / 2 + 0.007);
+        const innerDisc = cyl(innerR, innerR, 0.004, 16, wx, wheelR, innerZ, MAT.charcoal);
+        innerDisc.rotation.x = Math.PI / 2;
+        g.add(innerDisc);
+
+        // 5 branches alliage + moyeu central
+        const spokeZ = wz + side * (tireW / 2 + 0.010);
+        for (let s = 0; s < 5; s++) {
+          const ang = (s * Math.PI * 2) / 5;
+          const spoke = new THREE.Mesh(
+            new THREE.BoxGeometry(rimR * 1.65, wheelR * 0.095, 0.005),
+            MAT.silver
+          );
+          spoke.position.set(wx, wheelR, spokeZ);
+          spoke.rotation.z = ang;
+          g.add(spoke);
+        }
+        const cap = cyl(wheelR * 0.16, wheelR * 0.16, 0.008, 12, wx, wheelR, wz + side * (tireW / 2 + 0.012), MAT.chrome);
+        cap.rotation.x = Math.PI / 2;
+        g.add(cap);
+      });
+
       return g;
     }
   },
@@ -3328,6 +3625,534 @@ export const CATALOG: Record<string, CatalogItemDef> = {
         tip.castShadow = true;
         g.add(tip);
       }
+      return g;
+    }
+  },
+
+  etendoir_linge: {
+    type: 'etendoir_linge',
+    name: 'Étendoir à linge',
+    category: 'exterieur',
+    layer: 'furniture',
+    defaultDims: { w: 3.20, h: 1.80, d: 0.72 },
+    defaultColor: 'teal',
+    desc: 'Étendoir à linge extérieur à deux poteaux tubulaires en T haubanés et fils parallèles tendus.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const tubeR = Math.max(0.012, Math.min(0.025, d * 0.036, w * 0.014));
+      const braceR = tubeR * 0.76;
+      const barY = Math.max(tubeR * 2, h - tubeR * 1.6);
+      const postX = Math.max(0.05, w / 2 - Math.min(0.22, w * 0.08));
+      const crossHalfD = Math.max(0.06, d / 2 - tubeR * 1.2);
+      const braceZ = Math.min(crossHalfD, d * 0.42);
+      const braceAttachY = barY * 0.56;
+      const gussetBotY = Math.max(0.06, barY - Math.min(0.26, h * 0.17));
+      const gussetArmZ = Math.min(crossHalfD * 0.72, d * 0.30);
+
+      [-postX, postX].forEach((px) => {
+        // Platine d'ancrage au sol
+        g.add(cyl(tubeR * 2.2, tubeR * 2.4, 0.024, 14, px, 0.012, 0, MAT.charcoal));
+
+        // Poteau vertical principal
+        g.add(cyl(tubeR, tubeR, barY, 14, px, barY / 2, 0, primaryMat));
+
+        // Traverse horizontale en T alignée selon Z + embouts sombres
+        const crossBar = cyl(tubeR * 0.92, tubeR * 0.92, crossHalfD * 2, 12, px, barY, 0, primaryMat);
+        crossBar.rotation.x = Math.PI / 2;
+        g.add(crossBar);
+
+        [-crossHalfD, crossHalfD].forEach((cz) => {
+          const cap = cyl(tubeR * 1.02, tubeR * 1.02, 0.018, 12, px, barY, cz + Math.sign(cz) * 0.008, MAT.blackMetal);
+          cap.rotation.x = Math.PI / 2;
+          g.add(cap);
+        });
+
+        // Jambe de force inclinée de stabilisation latérale (±Z) + goussets hauts sous la traverse
+        [-1, 1].forEach((s) => {
+          addStrut(
+            g,
+            new THREE.Vector3(px, braceAttachY, 0),
+            new THREE.Vector3(px, 0.012, s * braceZ),
+            braceR,
+            primaryMat
+          );
+          g.add(cyl(braceR * 1.6, braceR * 1.8, 0.022, 10, px, 0.011, s * braceZ, MAT.charcoal));
+          addStrut(
+            g,
+            new THREE.Vector3(px, gussetBotY, 0),
+            new THREE.Vector3(px, barY, s * gussetArmZ),
+            braceR * 0.72,
+            primaryMat
+          );
+        });
+      });
+
+      // 5 fils de séchage fins parallèles légèrement détendus (caténaire subtile)
+      const lineCount = 5;
+      const wireR = Math.max(0.003, Math.min(0.0055, w * 0.002));
+      const attachY = Math.min(h - wireR, barY + tubeR + wireR + 0.003);
+      const sag = Math.min(0.055, h * 0.032);
+      const spanZ = Math.max(0.05, crossHalfD * 1.68);
+      for (let i = 0; i < lineCount; i++) {
+        const t = lineCount > 1 ? i / (lineCount - 1) : 0.5;
+        const lz = -spanZ / 2 + t * spanZ;
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-postX, attachY, lz),
+          new THREE.Vector3(0, attachY - sag, lz),
+          new THREE.Vector3(postX, attachY, lz),
+        ]);
+        const wireGeom = new THREE.TubeGeometry(curve, 18, wireR, 6, false);
+        const wire = new THREE.Mesh(wireGeom, MAT.whiteFrame);
+        wire.castShadow = false;
+        wire.receiveShadow = false;
+        g.add(wire);
+      }
+
+      return g;
+    }
+  },
+
+  paniere_linge: {
+    type: 'paniere_linge',
+    name: 'Panière à linge',
+    category: 'sdb',
+    layer: 'furniture',
+    defaultDims: { w: 0.44, h: 0.62, d: 0.32 },
+    defaultColor: 'lightOak',
+    desc: 'Panière à linge en lattes de bambou/bois à coins arrondis, couvercle à poignée noire et anses corde.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const handleH = Math.min(0.044, h * 0.08);
+      const lidH = Math.max(0.016, Math.min(0.028, h * 0.05));
+      const gap = 0.004;
+      const bodyTop = Math.max(0.06, h - handleH - lidH - gap);
+      const bodyW = w * 0.90;
+      const bodyD = d * 0.92;
+      const cornerR = Math.min(0.065, bodyW * 0.24, bodyD * 0.24);
+
+      // Corps principal arrondi (bambou / bois piloté par primaryMat)
+      const bodyShape = createRoundedRectShape(bodyW, bodyD, cornerR);
+      const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyTop,
+        bevelEnabled: false,
+        curveSegments: 10,
+      });
+      bodyGeom.rotateX(-Math.PI / 2);
+      const bodyMesh = new THREE.Mesh(bodyGeom, primaryMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      g.add(bodyMesh);
+
+      // Bandeaux haut et bas légèrement saillants (sans Z-fighting)
+      const rimH = Math.min(0.024, bodyTop * 0.06);
+      const rimShape = createRoundedRectShape(bodyW + 0.008, bodyD + 0.008, cornerR + 0.004);
+      const botRimGeom = new THREE.ExtrudeGeometry(rimShape, { depth: rimH, bevelEnabled: false, curveSegments: 10 });
+      botRimGeom.rotateX(-Math.PI / 2);
+      const botRim = new THREE.Mesh(botRimGeom, primaryMat);
+      botRim.castShadow = true;
+      botRim.receiveShadow = true;
+      g.add(botRim);
+
+      const topRimGeom = new THREE.ExtrudeGeometry(rimShape, { depth: rimH, bevelEnabled: false, curveSegments: 10 });
+      topRimGeom.rotateX(-Math.PI / 2);
+      topRimGeom.translate(0, bodyTop - rimH, 0);
+      const topRim = new THREE.Mesh(topRimGeom, primaryMat);
+      topRim.castShadow = true;
+      topRim.receiveShadow = true;
+      g.add(topRim);
+
+      // Fine rainure d'ombre sous le couvercle (noyau retrait)
+      const grooveShape = createRoundedRectShape(bodyW * 0.90, bodyD * 0.90, cornerR * 0.9);
+      const grooveGeom = new THREE.ExtrudeGeometry(grooveShape, { depth: gap + 0.004, bevelEnabled: false, curveSegments: 8 });
+      grooveGeom.rotateX(-Math.PI / 2);
+      grooveGeom.translate(0, bodyTop - 0.001, 0);
+      g.add(new THREE.Mesh(grooveGeom, MAT.charcoal));
+
+      // Nervures verticales subtiles sur les faces avant et arrière (relief lattes de bambou)
+      const slatSpanW = Math.max(0.06, bodyW - cornerR * 1.9);
+      const slatCount = Math.max(4, Math.round(slatSpanW / 0.026));
+      const slatW = (slatSpanW / slatCount) * 0.72;
+      const slatY1 = rimH + 0.003;
+      const slatY2 = Math.max(slatY1 + 0.01, bodyTop - rimH - 0.003);
+      for (let i = 0; i < slatCount; i++) {
+        const sx = -slatSpanW / 2 + ((i + 0.5) / slatCount) * slatSpanW;
+        g.add(box(sx - slatW / 2, sx + slatW / 2, slatY1, slatY2, bodyD / 2, bodyD / 2 + 0.004, primaryMat));
+        g.add(box(sx - slatW / 2, sx + slatW / 2, slatY1, slatY2, -bodyD / 2 - 0.004, -bodyD / 2, primaryMat));
+      }
+
+      // Couvercle plat débordant à coins arrondis
+      const lidW = w * 0.94;
+      const lidD = d * 0.98;
+      const lidShape = createRoundedRectShape(lidW, lidD, cornerR + 0.008);
+      const lidY = bodyTop + gap;
+      const lidGeom = new THREE.ExtrudeGeometry(lidShape, {
+        depth: lidH - 0.004,
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 2,
+        curveSegments: 10,
+      });
+      lidGeom.rotateX(-Math.PI / 2);
+      lidGeom.translate(0, lidY + 0.002, 0);
+      const lidMesh = new THREE.Mesh(lidGeom, primaryMat);
+      lidMesh.castShadow = true;
+      lidMesh.receiveShadow = true;
+      g.add(lidMesh);
+
+      // 4 petits rivets discrets aux angles du couvercle
+      const rivetY = lidY + lidH + 0.001;
+      const rivetX = lidW * 0.36;
+      const rivetZ = lidD * 0.32;
+      [[-rivetX, -rivetZ], [rivetX, -rivetZ], [-rivetX, rivetZ], [rivetX, rivetZ]].forEach(([rx, rz]) => {
+        g.add(cyl(0.004, 0.004, 0.004, 8, rx, rivetY, rz, MAT.charcoal));
+      });
+
+      // Poignée noire arquée sur le dessus du couvercle (plafonnée à h)
+      const hSpan = Math.min(0.14, lidW * 0.36);
+      const hBaseY = lidY + lidH;
+      const hTopY = Math.min(h - 0.004, hBaseY + handleH);
+      const handleCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-hSpan / 2, hBaseY, 0),
+        new THREE.Vector3(-hSpan * 0.38, hTopY, 0),
+        new THREE.Vector3(hSpan * 0.38, hTopY, 0),
+        new THREE.Vector3(hSpan / 2, hBaseY, 0),
+      ]);
+      const handleMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(handleCurve, 18, Math.min(0.0085, handleH * 0.22), 8, false),
+        MAT.blackMetal
+      );
+      handleMesh.castShadow = true;
+      g.add(handleMesh);
+
+      // Deux anses en corde claire sur les petits côtés (±X)
+      const ropeR = Math.min(0.0065, w * 0.018);
+      const ropeAnchorY = bodyTop * 0.84;
+      const ropeDropY = Math.max(bodyTop * 0.56, ropeAnchorY - Math.min(0.14, bodyTop * 0.26));
+      const ropeSpreadZ = Math.min(0.065, bodyD * 0.24);
+      const ropeOutX = Math.min(w / 2 - ropeR, bodyW / 2 + Math.min(0.020, (w - bodyW) * 0.42));
+      [-1, 1].forEach((side) => {
+        const ax = side * (bodyW / 2 + 0.003);
+        const ox = side * ropeOutX;
+        const ropeCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(ax, ropeAnchorY, -ropeSpreadZ),
+          new THREE.Vector3(ox, ropeAnchorY - 0.025, -ropeSpreadZ * 0.88),
+          new THREE.Vector3(ox, ropeDropY, 0),
+          new THREE.Vector3(ox, ropeAnchorY - 0.025, ropeSpreadZ * 0.88),
+          new THREE.Vector3(ax, ropeAnchorY, ropeSpreadZ),
+        ]);
+        const ropeMesh = new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 16, ropeR, 8, false), MAT.wallInt);
+        ropeMesh.castShadow = true;
+        g.add(ropeMesh);
+      });
+
+      return g;
+    }
+  },
+
+  guitare: {
+    type: 'guitare',
+    name: 'Guitare',
+    category: 'salon',
+    layer: 'furniture',
+    defaultDims: { w: 0.42, h: 1.06, d: 0.36 },
+    defaultColor: 'guitarSunburst',
+    desc: 'Guitare acoustique dreadnought sur trépied noir, pickguard, rosace, manche et mécaniques chromées.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+      const tubeR = Math.max(0.008, Math.min(0.013, w * 0.032, d * 0.036));
+      const hubY = h * 0.095;
+      const hubZ = -d * 0.10;
+
+      // Support trépied noir au sol (y = 0)
+      const frontFootX = Math.min(w * 0.42, 0.20);
+      const frontFootZ = d * 0.34;
+      const backFootZ = -d * 0.42;
+      addStrut(g, new THREE.Vector3(0, hubY, hubZ), new THREE.Vector3(-frontFootX, tubeR, frontFootZ), tubeR, MAT.blackMetal);
+      addStrut(g, new THREE.Vector3(0, hubY, hubZ), new THREE.Vector3(frontFootX, tubeR, frontFootZ), tubeR, MAT.blackMetal);
+      addStrut(g, new THREE.Vector3(0, hubY, hubZ), new THREE.Vector3(0, tubeR, backFootZ), tubeR, MAT.blackMetal);
+
+      // Embouts caoutchouc au sol
+      [
+        [-frontFootX, frontFootZ],
+        [frontFootX, frontFootZ],
+        [0, backFootZ],
+      ].forEach(([fx, fz]) => {
+        g.add(cyl(tubeR * 1.25, tubeR * 1.25, tubeR * 2, 10, fx, tubeR, fz, MAT.charcoal));
+      });
+
+      // Mât vertical arrière du support + fourche de maintien du manche
+      const yokeY = h * 0.72;
+      const yokeZ = -d * 0.17;
+      addStrut(g, new THREE.Vector3(0, hubY, hubZ), new THREE.Vector3(0, yokeY, yokeZ), tubeR * 0.92, MAT.blackMetal);
+      [-1, 1].forEach((side) => {
+        const armEndZ = Math.min(d * 0.16, hubZ + d * 0.20);
+        addStrut(
+          g,
+          new THREE.Vector3(side * 0.045, hubY + 0.015, hubZ + 0.02),
+          new THREE.Vector3(side * 0.095, hubY + 0.025, armEndZ),
+          tubeR * 0.78,
+          MAT.charcoal
+        );
+        // Petits crochets hauts visibles autour du manche
+        addStrut(
+          g,
+          new THREE.Vector3(0, yokeY, yokeZ),
+          new THREE.Vector3(side * 0.042, yokeY, yokeZ + 0.085),
+          tubeR * 0.65,
+          MAT.charcoal
+        );
+      });
+
+      // Sous-groupe guitare légèrement incliné vers l'arrière sur le support
+      const guitar = new THREE.Group();
+      guitar.position.set(0, h * 0.085, 0.015);
+      guitar.rotation.x = -0.14;
+
+      const bodyH = h * 0.455;
+      const bodyW = Math.min(w * 0.92, bodyH * 0.80);
+      const bodyD = Math.min(d * 0.30, 0.105);
+
+      // Silhouette caisse dreadnought (larges épaules rondes, taille marquée)
+      const bodyShape = new THREE.Shape();
+      bodyShape.moveTo(0, 0);
+      bodyShape.bezierCurveTo(bodyW * 0.36, 0, bodyW * 0.50, bodyH * 0.12, bodyW * 0.50, bodyH * 0.30);
+      bodyShape.bezierCurveTo(bodyW * 0.50, bodyH * 0.44, bodyW * 0.36, bodyH * 0.54, bodyW * 0.33, bodyH * 0.61);
+      bodyShape.bezierCurveTo(bodyW * 0.31, bodyH * 0.68, bodyW * 0.40, bodyH * 0.77, bodyW * 0.39, bodyH * 0.88);
+      bodyShape.bezierCurveTo(bodyW * 0.38, bodyH * 0.98, bodyW * 0.22, bodyH, 0, bodyH);
+      bodyShape.bezierCurveTo(-bodyW * 0.22, bodyH, -bodyW * 0.38, bodyH * 0.98, -bodyW * 0.39, bodyH * 0.88);
+      bodyShape.bezierCurveTo(-bodyW * 0.40, bodyH * 0.77, -bodyW * 0.31, bodyH * 0.68, -bodyW * 0.33, bodyH * 0.61);
+      bodyShape.bezierCurveTo(-bodyW * 0.36, bodyH * 0.54, -bodyW * 0.50, bodyH * 0.44, -bodyW * 0.50, bodyH * 0.30);
+      bodyShape.bezierCurveTo(-bodyW * 0.50, bodyH * 0.12, -bodyW * 0.36, 0, 0, 0);
+
+      // Filet crème périphérique légèrement en retrait derrière la table avant
+      const bindingGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyD * 0.92,
+        bevelEnabled: false,
+        curveSegments: 16,
+      });
+      bindingGeom.translate(0, 0, -bodyD / 2 + 0.002);
+      bindingGeom.scale(1.016, 1.008, 1);
+      guitar.add(new THREE.Mesh(bindingGeom, MAT.wallInt));
+
+      // Caisse principale pilotée par primaryMat avec UV normalisés pour dégradé sunburst centré
+      const bodyGeom = new THREE.ExtrudeGeometry(bodyShape, {
+        depth: bodyD,
+        bevelEnabled: false,
+        curveSegments: 18,
+      });
+      bodyGeom.translate(0, 0, -bodyD / 2);
+      const posAttr = bodyGeom.attributes.position;
+      const uvAttr = bodyGeom.attributes.uv;
+      for (let i = 0; i < posAttr.count; i++) {
+        uvAttr.setXY(i, (posAttr.getX(i) + bodyW / 2) / bodyW, posAttr.getY(i) / bodyH);
+      }
+      uvAttr.needsUpdate = true;
+      const bodyMesh = new THREE.Mesh(bodyGeom, primaryMat);
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      guitar.add(bodyMesh);
+
+      const frontZ = bodyD / 2;
+
+      // Rosace claire + ouverture sombre + barre micro claire (fidèle à la référence)
+      const holeY = bodyH * 0.68;
+      const holeR = bodyW * 0.135;
+      const rosette = new THREE.Mesh(new THREE.RingGeometry(holeR * 1.02, holeR * 1.24, 24), MAT.fabricBeige);
+      rosette.position.set(0, holeY, frontZ + 0.002);
+      guitar.add(rosette);
+
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(holeR, 24), MAT.charcoal);
+      hole.position.set(0, holeY, frontZ + 0.003);
+      guitar.add(hole);
+
+      guitar.add(box(-holeR * 0.88, holeR * 0.88, holeY - 0.012, holeY + 0.012, frontZ + 0.004, frontZ + 0.009, MAT.whiteFrame));
+
+      // Pickguard goutte d'eau noir à droite de la rosace
+      const pgShape = new THREE.Shape();
+      pgShape.moveTo(holeR * 0.72, holeY + holeR * 0.85);
+      pgShape.bezierCurveTo(bodyW * 0.28, holeY + holeR * 0.50, bodyW * 0.34, holeY - holeR * 0.90, bodyW * 0.20, holeY - holeR * 1.55);
+      pgShape.bezierCurveTo(bodyW * 0.11, holeY - holeR * 1.85, holeR * 0.25, holeY - holeR * 1.15, holeR * 0.88, holeY - holeR * 0.55);
+      pgShape.bezierCurveTo(holeR * 1.08, holeY + holeR * 0.05, holeR * 1.02, holeY + holeR * 0.58, holeR * 0.72, holeY + holeR * 0.85);
+      const pgMesh = new THREE.Mesh(new THREE.ShapeGeometry(pgShape, 14), MAT.blackMetal);
+      pgMesh.position.set(0, 0, frontZ + 0.004);
+      guitar.add(pgMesh);
+
+      // Chevalet bois foncé + sillet blanc + 6 chevilles
+      const bridgeY = bodyH * 0.27;
+      const bridgeW = bodyW * 0.38;
+      guitar.add(box(-bridgeW / 2, bridgeW / 2, bridgeY - 0.016, bridgeY + 0.016, frontZ + 0.001, frontZ + 0.010, MAT.darkWood));
+      guitar.add(box(-bridgeW * 0.34, bridgeW * 0.34, bridgeY + 0.004, bridgeY + 0.009, frontZ + 0.010, frontZ + 0.015, MAT.whiteFrame));
+      for (let i = 0; i < 6; i++) {
+        const px = -bridgeW * 0.28 + (i / 5) * (bridgeW * 0.56);
+        const pin = cyl(0.003, 0.003, 0.005, 8, px, bridgeY - 0.005, frontZ + 0.012, MAT.whiteFrame);
+        pin.rotation.x = Math.PI / 2;
+        guitar.add(pin);
+      }
+
+      // Manche + touche + repères de cases + sillet de tête
+      const neckBotY = bodyH * 0.96;
+      const neckTopY = h * 0.76;
+      const neckW = Math.min(0.052, bodyW * 0.14);
+      const neckD = Math.min(0.024, bodyD * 0.26);
+      guitar.add(box(-neckW / 2, neckW / 2, neckBotY, neckTopY, frontZ - neckD, frontZ, MAT.darkWood));
+
+      const fbBotY = holeY + holeR * 1.15;
+      const fbW = neckW * 1.04;
+      guitar.add(box(-fbW / 2, fbW / 2, fbBotY, neckTopY, frontZ + 0.001, frontZ + 0.008, MAT.darkWood));
+      guitar.add(box(-fbW / 2, fbW / 2, neckTopY - 0.006, neckTopY + 0.002, frontZ + 0.008, frontZ + 0.014, MAT.whiteFrame));
+
+      // Repères nacrés ronds sur la touche
+      [0.18, 0.36, 0.52, 0.66, 0.79, 0.91].forEach((t) => {
+        const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 10), MAT.whiteFrame);
+        dot.position.set(0, fbBotY + (neckTopY - fbBotY) * t, frontZ + 0.009);
+        guitar.add(dot);
+      });
+
+      // 6 cordes métalliques fines du chevalet au sillet
+      for (let i = 0; i < 6; i++) {
+        const sBotX = -bridgeW * 0.28 + (i / 5) * (bridgeW * 0.56);
+        const sTopX = -fbW * 0.36 + (i / 5) * (fbW * 0.72);
+        addStrut(
+          guitar,
+          new THREE.Vector3(sBotX, bridgeY + 0.007, frontZ + 0.014),
+          new THREE.Vector3(sTopX, neckTopY, frontZ + 0.012),
+          0.0014,
+          MAT.silver,
+          6
+        );
+      }
+
+      // Tête légèrement inclinée vers l'arrière + 6 mécaniques chromées (3+3)
+      const head = new THREE.Group();
+      head.position.set(0, neckTopY, frontZ - 0.004);
+      head.rotation.x = -0.18;
+      const headH = Math.max(0.08, h * 0.145);
+      const headW = Math.min(0.078, bodyW * 0.22);
+      head.add(box(-headW / 2, headW / 2, 0, headH, -0.012, 0.006, MAT.darkWood));
+
+      for (let i = 0; i < 3; i++) {
+        const py = headH * (0.24 + i * 0.27);
+        [-1, 1].forEach((side) => {
+          // Axe mécanique sur la face avant
+          const post = cyl(0.0035, 0.0035, 0.014, 8, side * (headW * 0.28), py, 0.011, MAT.chrome);
+          post.rotation.x = Math.PI / 2;
+          head.add(post);
+          // Bouton latéral de mécanique
+          const pegStem = cyl(0.0025, 0.0025, 0.018, 8, side * (headW / 2 + 0.008), py, -0.003, MAT.chrome);
+          pegStem.rotation.z = Math.PI / 2;
+          head.add(pegStem);
+          head.add(
+            box(
+              side > 0 ? headW / 2 + 0.013 : -headW / 2 - 0.021,
+              side > 0 ? headW / 2 + 0.021 : -headW / 2 - 0.013,
+              py - 0.007,
+              py + 0.007,
+              -0.010,
+              0.004,
+              MAT.chrome
+            )
+          );
+        });
+      }
+
+      guitar.add(head);
+      g.add(guitar);
+      return g;
+    }
+  },
+
+  chat_dormant: {
+    type: 'chat_dormant',
+    name: 'Chat qui dort',
+    category: 'salon',
+    layer: 'furniture',
+    defaultDims: { w: 0.42, h: 0.18, d: 0.36 },
+    defaultColor: 'charcoal',
+    desc: 'Chat endormi en boule sans coussin, tête posée sur les pattes avant et queue courbe enroulée.',
+    buildMesh(w, h, d, primaryMat, MAT) {
+      const g = new THREE.Group();
+
+      const addBodyBlob = (
+        rx: number,
+        ry: number,
+        rz: number,
+        px: number,
+        py: number,
+        pz: number,
+        mat: THREE.Material
+      ): void => {
+        const geom = new THREE.SphereGeometry(1, 20, 14);
+        geom.scale(rx, ry, rz);
+        geom.translate(px, py, pz);
+        clampGeomBottomY(geom, 0);
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      };
+
+      // Corps pelotonné en boule (croupe arrondie, flanc, épaule) posé à plat (y = 0)
+      addBodyBlob(w * 0.29, h * 0.56, d * 0.30, -w * 0.11, h * 0.42, -d * 0.05, primaryMat);
+      addBodyBlob(w * 0.24, h * 0.50, d * 0.25, w * 0.05, h * 0.39, -d * 0.10, primaryMat);
+      addBodyBlob(w * 0.18, h * 0.42, d * 0.20, w * 0.15, h * 0.32, 0.0, primaryMat);
+
+      // Tête arrondie posée sur les pattes avant
+      const headX = w * 0.16;
+      const headY = h * 0.36;
+      const headZ = d * 0.16;
+      const headRx = w * 0.145;
+      const headRy = h * 0.31;
+      const headRz = d * 0.16;
+      addBodyBlob(headRx, headRy, headRz, headX, headY, headZ, primaryMat);
+
+      // Museau discret + truffe minuscule
+      const muzzleX = headX + w * 0.075;
+      const muzzleY = headY - h * 0.09;
+      const muzzleZ = headZ + d * 0.105;
+      addBodyBlob(w * 0.068, h * 0.135, d * 0.075, muzzleX, muzzleY, muzzleZ, primaryMat);
+      addBodyBlob(w * 0.020, h * 0.042, d * 0.020, muzzleX + w * 0.042, muzzleY + h * 0.02, muzzleZ + d * 0.046, MAT.blackMetal);
+
+      // 2 petites oreilles triangulaires pointues plafonnées à h
+      const earBaseY = headY + headRy * 0.72;
+      const earH = Math.max(0.015, Math.min(h - earBaseY, h * 0.28));
+      const earR = Math.min(w, d) * 0.072;
+      [
+        [-w * 0.068, d * 0.012, 0.32, 0.16],
+        [w * 0.088, -d * 0.022, -0.34, 0.22],
+      ].forEach(([ox, oz, rotZ, rotX]) => {
+        const earGeom = new THREE.ConeGeometry(earR, earH, 4);
+        earGeom.scale(1.0, 1.0, 0.58);
+        const ear = new THREE.Mesh(earGeom, primaryMat);
+        ear.position.set(headX + ox, earBaseY + earH * 0.35, headZ + oz);
+        ear.rotation.set(rotX, 0.28, rotZ);
+        ear.castShadow = true;
+        g.add(ear);
+      });
+
+      // 2 petites pattes avant repliées sous le menton (y = 0)
+      addBodyBlob(w * 0.085, h * 0.15, d * 0.065, headX - w * 0.03, h * 0.10, headZ + d * 0.125, primaryMat);
+      addBodyBlob(w * 0.085, h * 0.15, d * 0.065, headX + w * 0.08, h * 0.10, headZ + d * 0.115, primaryMat);
+
+      // Queue courbe enroulée autour du corps (posée au sol)
+      const tailR = Math.max(0.012, Math.min(h * 0.14, d * 0.082));
+      const tailCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-w * 0.30, tailR * 1.15, -d * 0.06),
+        new THREE.Vector3(-w * 0.39, tailR * 1.05, d * 0.14),
+        new THREE.Vector3(-w * 0.20, tailR * 1.00, d * 0.34),
+        new THREE.Vector3(w * 0.03, tailR * 1.00, d * 0.36),
+        new THREE.Vector3(w * 0.20, tailR * 1.02, d * 0.31),
+      ]);
+      const tailGeom = new THREE.TubeGeometry(tailCurve, 26, tailR, 10, false);
+      clampGeomBottomY(tailGeom, 0);
+      const tailMesh = new THREE.Mesh(tailGeom, primaryMat);
+      tailMesh.castShadow = true;
+      tailMesh.receiveShadow = true;
+      g.add(tailMesh);
+
+      // Bout de queue arrondi
+      addBodyBlob(tailR * 1.05, tailR * 1.0, tailR * 1.05, w * 0.20, tailR * 1.02, d * 0.31, primaryMat);
+
       return g;
     }
   },
