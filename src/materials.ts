@@ -219,6 +219,39 @@ function createBathCurtainTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSunburstTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#1d100a';
+    ctx.fillRect(0, 0, 256, 256);
+    if (typeof ctx.createRadialGradient === 'function') {
+      const grad = ctx.createRadialGradient(128, 148, 16, 128, 138, 130);
+      grad.addColorStop(0.0, '#d9711e');
+      grad.addColorStop(0.42, '#a84312');
+      grad.addColorStop(0.72, '#5c210c');
+      grad.addColorStop(0.92, '#221109');
+      grad.addColorStop(1.0, '#170c07');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+    } else {
+      ctx.fillStyle = '#a84312';
+      ctx.beginPath();
+      ctx.arc(128, 148, 96, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#d9711e';
+      ctx.beginPath();
+      ctx.arc(128, 148, 52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export const MAT = {
   wallInt: new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.85 }),
   wallExt: new THREE.MeshStandardMaterial({ color: 0xe6cfb5, roughness: 0.9 }),
@@ -305,6 +338,9 @@ export const MAT = {
   marbleLight: new THREE.MeshStandardMaterial({ color: 0xeae7e1, roughness: 0.28, metalness: 0.08 }),
   shutterWood: new THREE.MeshStandardMaterial({ color: 0x9a562d, roughness: 0.75 }),
   glass: new THREE.MeshPhysicalMaterial({ color: 0xdcf2ff, transparent: true, opacity: 0.34, roughness: 0.08, metalness: 0.1 }),
+  tintedGlass: new THREE.MeshPhysicalMaterial({ color: 0x161c22, transparent: true, opacity: 0.90, roughness: 0.12, metalness: 0.25 }),
+  carSlate: new THREE.MeshStandardMaterial({ color: 0x5c636b, roughness: 0.28, metalness: 0.45 }),
+  guitarSunburst: new THREE.MeshStandardMaterial({ map: createSunburstTexture(), roughness: 0.34, metalness: 0.06 }),
   blackMetal: new THREE.MeshStandardMaterial({ color: 0x1f1f22, roughness: 0.45, metalness: 0.6 }),
   charcoal: new THREE.MeshStandardMaterial({ color: 0x25272a, roughness: 0.5 }),
   lightOak: new THREE.MeshStandardMaterial({ color: 0xc49a6c, roughness: 0.65 }),
@@ -369,6 +405,7 @@ export const COLOR_PALETTE: PaletteEntry[] = [
   { key: 'fabricBeige', label: 'Beige lin', hex: '#d8cbb8' },
   { key: 'rearFurniture', label: 'Gris clair', hex: '#c9c6bf' },
   { key: 'sofaGray', label: 'Gris tissu', hex: '#8a8f99' },
+  { key: 'carSlate', label: 'Gris ardoise métal', hex: '#5c636b' },
   { key: 'silver', label: 'Inox / Gris', hex: '#b0b5ba' },
   { key: 'charcoal', label: 'Anthracite', hex: '#25272a' },
   { key: 'blackMetal', label: 'Noir métal', hex: '#1f1f22' },
@@ -430,6 +467,8 @@ const EXTRA_COLOR_LABELS: Record<string, string> = {
   pavingBeige: 'Dallage beige',
   hoopOrange: 'Orange arceau',
   netMesh: 'Filet noir',
+  tintedGlass: 'Vitrage teinté',
+  guitarSunburst: 'Bois sunburst',
 };
 
 export function getColorLabel(key: string): string {
