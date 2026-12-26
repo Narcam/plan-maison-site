@@ -53,28 +53,43 @@ describe('Cuisine : verrière ouverte et meuble haut marron/noir', () => {
     expect(g.children.length).toBeGreaterThanOrEqual(5);
   });
 
-  it('kitchen_upper a un caisson darkWood et des portes primaryMat décalées en Z', () => {
+  it('kitchen_upper pilote le caisson et les étagères via primaryMat (lightOak) avec portes noires fixes décalées en Z', () => {
     const def = CATALOG['kitchen_upper'];
     expect(def).toBeDefined();
+    expect(def.defaultColor).toBe('lightOak');
+
     const g = def.buildMesh(
       def.defaultDims.w,
       def.defaultDims.h,
       def.defaultDims.d,
-      MAT.charcoal,
+      MAT.lightOak,
       MAT
     );
     const meshes = g.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
-    const carcassMeshes = meshes.filter((m) => m.material === MAT.darkWood);
+    const woodMeshes = meshes.filter((m) => m.material === MAT.lightOak);
     const doorMeshes = meshes.filter((m) => m.material === MAT.charcoal);
 
-    expect(carcassMeshes.length).toBeGreaterThanOrEqual(1);
+    // 1 caisson + 2 étagères ouvertes pilotés par primaryMat
+    expect(woodMeshes.length).toBe(3);
     expect(doorMeshes.length).toBeGreaterThanOrEqual(2);
 
-    const carcassBox = new THREE.Box3().setFromObject(carcassMeshes[0]);
+    const carcassBox = new THREE.Box3().setFromObject(woodMeshes[0]);
     for (const door of doorMeshes) {
       const doorBox = new THREE.Box3().setFromObject(door);
       expect(doorBox.min.z - carcassBox.max.z).toBeGreaterThanOrEqual(0.004);
     }
+
+    // Changement de couleur via primaryMat : portes restent MAT.charcoal
+    const gCustom = def.buildMesh(
+      def.defaultDims.w,
+      def.defaultDims.h,
+      def.defaultDims.d,
+      MAT.mediumOak,
+      MAT
+    );
+    const customMeshes = gCustom.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
+    expect(customMeshes.filter((m) => m.material === MAT.mediumOak).length).toBe(3);
+    expect(customMeshes.filter((m) => m.material === MAT.charcoal).length).toBe(doorMeshes.length);
   });
 });
 
