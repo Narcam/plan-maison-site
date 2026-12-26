@@ -548,6 +548,7 @@ async function bootstrap(): Promise<void> {
   let editorControls: EditorControls | null = null;
   let viewerControls: ViewerControls | null = null;
   let resetEyeLevelButtonUI: () => void = () => {};
+  let refreshRoomLabelEditorUI: () => void = () => {};
   let latestHeaderOffsetPx = 80;
   let driveControlsHandle: DriveControlsHandle | null = null;
 
@@ -618,6 +619,7 @@ async function bootstrap(): Promise<void> {
     sceneManager.loadPlan(plan, true);
     keepLabelsHiddenDefault();
     syncPlanHeaderUI(plan);
+    refreshRoomLabelEditorUI();
     if (activeMode === 'editor' && !previewReadOnly) {
       resetEyeLevelButtonUI();
     }
@@ -647,6 +649,7 @@ async function bootstrap(): Promise<void> {
       'editor-hidden-slot',
       'editor-toolbar-slot',
       'editor-add-tab-slot',
+      'editor-rooms-slot',
       'editor-snap-slot',
       'editor-reset-slot',
       'editor-inspector-slot',
@@ -682,6 +685,7 @@ async function bootstrap(): Promise<void> {
         'editor-hidden-slot',
         'editor-toolbar-slot',
         'editor-add-tab-slot',
+        'editor-rooms-slot',
         'editor-snap-slot',
         'editor-reset-slot',
         'editor-inspector-slot',
@@ -698,6 +702,7 @@ async function bootstrap(): Promise<void> {
     }
 
     resetEyeLevelButtonUI = () => {};
+    refreshRoomLabelEditorUI = () => {};
     sceneManager.setKeyboardWalkEnabled(false);
     ensureViewerControlsActive();
 
@@ -760,6 +765,7 @@ async function bootstrap(): Promise<void> {
     mountTemplate('tpl-editor-toolbar', 'editor-toolbar-slot');
     mountTemplate('tpl-editor-left-tabs', 'left-panel-header', true);
     mountTemplate('tpl-editor-add-tab', 'editor-add-tab-slot');
+    mountTemplate('tpl-editor-rooms', 'editor-rooms-slot');
     mountTemplate('tpl-editor-snap', 'editor-snap-slot');
     mountTemplate('tpl-editor-reset', 'editor-reset-slot');
     mountTemplate('tpl-editor-inspector', 'editor-inspector-slot');
@@ -1046,6 +1052,42 @@ async function bootstrap(): Promise<void> {
 
     catSearchEl.addEventListener('input', renderCatalog);
     renderCatalog();
+
+    // Generic Room Label Editor UI (editor mode only)
+    const roomsListEl = getEl<HTMLDivElement>('editor-rooms-list');
+    refreshRoomLabelEditorUI = () => {
+      roomsListEl.replaceChildren();
+      const rooms = sceneManager.getRooms();
+      for (const room of rooms) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = room.label;
+        input.dataset['roomId'] = room.id;
+        input.setAttribute('aria-label', `Étiquette de la pièce ${room.label}`);
+        input.className =
+          'w-full px-2 py-1 rounded-lg bg-white/90 border border-slate-200 text-[11px] font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/20';
+        input.addEventListener('change', () => {
+          const nextVal = input.value.trim();
+          if (!nextVal) {
+            const current = sceneManager.getRooms().find((r) => r.id === room.id);
+            input.value = current ? current.label : room.label;
+            return;
+          }
+          if (sceneManager.updateRoomLabel(room.id, nextVal)) {
+            input.value = nextVal;
+            controls.saveToLocalStorage();
+            const selId = controls.getSelectedId();
+            if (selId) {
+              const selItem = sceneManager.getItem(selId);
+              if (selItem) renderInspector([selItem]);
+            }
+            showToast(`Pièce renommée : "${nextVal}"`);
+          }
+        });
+        roomsListEl.appendChild(input);
+      }
+    };
+    refreshRoomLabelEditorUI();
 
     // Left panel tabs
     const tabAdd = getEl<HTMLButtonElement>('tab-add');

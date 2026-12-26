@@ -52,7 +52,7 @@ export const GROUND_SUPPORT_TYPES = new Set<string>([
 /**
  * Computes the CSS clockwise rotation (in degrees) for the N/E/S/O compass dial
  * given the camera's forward vector and up vector on the horizontal (X, Z) plane.
- * Mapping: North = -Z, East = +X, South = +Z, West = -X.
+ * Mapping: North = -X, East = -Z, South = +X, West = +Z (clockwise N -> E -> S -> O).
  */
 export function computeCompassRotationDeg(
   dirX: number,
@@ -64,9 +64,39 @@ export function computeCompassRotationDeg(
   const hx = horizLen >= 0.05 ? dirX : upX;
   const hz = horizLen >= 0.05 ? dirZ : upZ;
   if (Math.hypot(hx, hz) < 1e-6) return 0;
-  const deg = -THREE.MathUtils.radToDeg(Math.atan2(hx, -hz));
-  // Normalize to [-180, 180]
-  return ((deg + 540) % 360) - 180;
+  // Screen-up component of North (-1, 0, 0) is -hx; screen-right is +hz.
+  const deg = THREE.MathUtils.radToDeg(Math.atan2(hz, -hx));
+  // Normalize to (-180, 180] and avoid -0
+  if (deg === -180) return 180;
+  return deg === 0 ? 0 : deg;
+}
+
+export interface RoomLabelRenameResult {
+  changed: boolean;
+  oldLabel: string;
+  newLabel: string;
+}
+
+/**
+ * Pure helper to rename a room label by ID in place.
+ * Rejects unknown IDs and empty/whitespace-only labels.
+ */
+export function renameRoomLabelInList(
+  rooms: PlanRoom[],
+  roomId: string,
+  nextLabel: string
+): RoomLabelRenameResult {
+  const trimmed = nextLabel.trim();
+  const room = rooms.find((r) => r.id === roomId);
+  if (!room || !trimmed) {
+    return { changed: false, oldLabel: room?.label ?? '', newLabel: room?.label ?? '' };
+  }
+  const oldLabel = room.label;
+  if (oldLabel === trimmed) {
+    return { changed: false, oldLabel, newLabel: trimmed };
+  }
+  room.label = trimmed;
+  return { changed: true, oldLabel, newLabel: trimmed };
 }
 
 export interface SceneManager {
@@ -80,6 +110,8 @@ export interface SceneManager {
   loadPlan: (plan: PlanMaison, resetCamera?: boolean) => void;
   getCurrentPlan: () => PlanMaison;
   getCameraPresets: () => CameraPreset[];
+  getRooms: () => PlanRoom[];
+  updateRoomLabel: (roomId: string, label: string) => boolean;
   addItem: (data: PlanItem) => PlanItem;
   updateItemTransform: (id: string, patch: Partial<PlanItem>) => void;
   rebuildItemMesh: (id: string, patch: Partial<PlanItem>) => void;
@@ -114,6 +146,7 @@ export interface SceneManager {
 }
 
 interface RoomLabelRef {
+  id: string;
   el: HTMLDivElement;
   pos: THREE.Vector3;
   rear: boolean;
@@ -306,6 +339,7 @@ export function createSceneManager(
       el.style.opacity = '0';
       labelsLayer.appendChild(el);
       roomLabelEls.push({
+        id: r.id,
         el,
         pos: new THREE.Vector3(r.x, r.y, r.z),
         rear: r.isRear,
@@ -480,6 +514,26 @@ export function createSceneManager(
       },
       items: serializeItems(),
     };
+  }
+
+  function getRooms(): PlanRoom[] {
+    return activeRooms.map((r) => ({ ...r }));
+  }
+
+  function updateRoomLabel(roomId: string, label: string): boolean {
+    const res = renameRoomLabelInList(activeRooms, roomId, label);
+    if (!res.changed) return false;
+    const ref = roomLabelEls.find((r) => r.id === roomId);
+    if (ref) {
+      ref.el.textContent = res.newLabel;
+    }
+    for (const entry of itemsMap.values()) {
+      if (entry.data.zone === res.oldLabel) {
+        entry.data.zone = res.newLabel;
+      }
+    }
+    updateLabels();
+    return true;
   }
 
   function setSelectedVisuals(ids: string[]): void {
@@ -927,6 +981,8 @@ export function createSceneManager(
     loadPlan,
     getCurrentPlan,
     getCameraPresets: () => [...activePresets],
+    getRooms,
+    updateRoomLabel,
     addItem,
     updateItemTransform,
     rebuildItemMesh,
