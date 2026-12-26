@@ -87,10 +87,7 @@ export function createDemoPlan(): PlanMaison {
           group: 'ceiling',
         },
       ],
-      pendantLights: [
-        { x: 2.2, z: -2.2, ceilingY: 2.5 },
-        { x: 5.75, z: -3.5, ceilingY: 2.5 },
-      ],
+      pendantLights: [],
     },
     rooms: [
       {

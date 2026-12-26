@@ -326,6 +326,210 @@ function createGuitarDarkGreenTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createWorldMapTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 320;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Ocean background
+    ctx.fillStyle = '#6fb6e6';
+    ctx.fillRect(0, 0, 512, 320);
+
+    // Subtle graticule grid
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    for (let x = 32; x < 512; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, 12);
+      ctx.lineTo(x, 268);
+      ctx.stroke();
+    }
+    for (let y = 40; y < 268; y += 38) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(512, y);
+      ctx.stroke();
+    }
+
+    const drawPoly = (pts: ReadonlyArray<readonly [number, number]>, fill: string): void => {
+      if (pts.length === 0) return;
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = 'rgba(42, 66, 86, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    // North America
+    drawPoly(
+      [[28, 52], [95, 36], [148, 58], [156, 88], [128, 122], [116, 148], [98, 142], [74, 118], [58, 92]],
+      '#8fb89e'
+    );
+    // Canada / Northern highlight
+    drawPoly([[56, 44], [134, 42], [142, 72], [72, 76]], '#9ec4aa');
+    // Greenland
+    drawPoly([[156, 26], [198, 22], [206, 52], [176, 62], [158, 46]], '#cfe2c8');
+    // South America
+    drawPoly(
+      [[118, 150], [154, 162], [172, 192], [154, 232], [138, 256], [126, 240], [122, 196]],
+      '#c8cf82'
+    );
+    drawPoly([[128, 168], [164, 184], [156, 214], [126, 198]], '#b6c26e');
+    // Europe
+    drawPoly(
+      [[228, 56], [272, 46], [286, 78], [268, 98], [234, 102], [220, 86]],
+      '#e6d0a4'
+    );
+    // Russia / Northern Eurasia (distinct pink block matching photo)
+    drawPoly(
+      [[274, 40], [386, 36], [462, 52], [448, 86], [372, 96], [292, 92], [276, 72]],
+      '#df9eb0'
+    );
+    // Africa
+    drawPoly(
+      [[224, 108], [278, 106], [306, 134], [298, 174], [280, 222], [254, 220], [238, 174], [214, 142]],
+      '#d8bd8c'
+    );
+    // Madagascar
+    drawPoly([[308, 188], [316, 188], [312, 212], [304, 206]], '#d0a874');
+    // Middle East / Central Asia
+    drawPoly([[286, 94], [352, 94], [362, 128], [312, 136], [286, 118]], '#e4cb90');
+    // India & South-East Asia
+    drawPoly([[340, 124], [398, 118], [412, 154], [386, 172], [358, 166], [344, 144]], '#e2a38a');
+    // East Asia / China
+    drawPoly([[358, 92], [428, 92], [434, 134], [390, 142], [358, 124]], '#d6c57a');
+    // Indonesia / Oceania islands
+    drawPoly([[392, 178], [438, 176], [444, 190], [398, 192]], '#92b886');
+    // Australia
+    drawPoly(
+      [[404, 202], [456, 198], [472, 224], [454, 246], [412, 240], [398, 222]],
+      '#d69c78'
+    );
+    // New Zealand
+    drawPoly([[482, 238], [492, 236], [486, 256], [478, 252]], '#9ec4aa');
+    // Antarctica strip
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 260, 512, 10);
+
+    // Subtle ocean label
+    if (typeof ctx.fillText === 'function') {
+      ctx.fillStyle = '#1b476e';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('LE MONDE', 38, 226);
+    }
+
+    // Top & bottom navy borders
+    ctx.fillStyle = '#1f5c99';
+    ctx.fillRect(0, 0, 512, 11);
+    ctx.fillRect(0, 268, 512, 6);
+
+    // Bottom white strip with 3 rows of miniature flags
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 274, 512, 46);
+    const flagColors = [
+      '#1e40af', '#dc2626', '#16a34a', '#eab308', '#0284c7',
+      '#0f172a', '#f97316', '#7c3aed', '#0d9488', '#be123c',
+    ];
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 24; col++) {
+        const fx = 10 + col * 20.5;
+        const fy = 278 + row * 13;
+        const c1 = flagColors[(row * 7 + col * 3) % flagColors.length];
+        const c2 = flagColors[(row * 5 + col * 4 + 2) % flagColors.length];
+        ctx.fillStyle = c1;
+        ctx.fillRect(fx, fy, 16, 10);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx + 5, fy, 6, 10);
+        ctx.fillStyle = c2;
+        ctx.fillRect(fx + 11, fy, 5, 10);
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+        ctx.lineWidth = 0.6;
+        ctx.strokeRect(fx, fy, 16, 10);
+      }
+    }
+    ctx.fillStyle = '#1f5c99';
+    ctx.fillRect(0, 315, 512, 5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createWorktopSlateTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Medium slate-gray stone worktop matching the kitchen photo
+    ctx.fillStyle = '#555c65';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 67) % 256;
+      const y = (i * 139) % 256;
+      const size = 4 + (i % 5) * 3;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(215, 224, 234, 0.055)' : 'rgba(25, 30, 36, 0.055)';
+      ctx.fillRect(x, y, size, size);
+    }
+    // Subtle lighter mineral veins
+    ctx.strokeStyle = 'rgba(210, 218, 228, 0.14)';
+    ctx.lineWidth = 2;
+    for (let v = 0; v < 5; v++) {
+      const sy = 26 + v * 48;
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(82, sy + (v % 2 === 0 ? 12 : -10));
+      ctx.lineTo(176, sy + (v % 2 === 0 ? -8 : 14));
+      ctx.lineTo(256, sy + 4);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMirrorTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Bright silvery reflective mirror base (no gradient required for test fakeCtx)
+    ctx.fillStyle = '#e2e8ee';
+    ctx.fillRect(0, 0, 256, 256);
+
+    const drawBand = (pts: ReadonlyArray<readonly [number, number]>, fill: string): void => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    drawBand([[0, 0], [92, 0], [0, 128]], '#f4f8fc');
+    drawBand([[112, 0], [164, 0], [0, 212], [0, 152]], '#cfd8e2');
+    drawBand([[182, 0], [236, 0], [42, 256], [0, 256]], '#eef3f8');
+    drawBand([[256, 38], [256, 118], [134, 256], [76, 256]], '#d5dde6');
+    drawBand([[256, 158], [256, 224], [218, 256], [174, 256]], '#f4f8fc');
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export const MAT = {
   wallInt: new THREE.MeshStandardMaterial({ color: 0xf3efe6, roughness: 0.85 }),
   wallExt: new THREE.MeshStandardMaterial({ color: 0xe6cfb5, roughness: 0.9 }),
@@ -371,7 +575,19 @@ export const MAT = {
   ornamentGold: new THREE.MeshStandardMaterial({ color: 0xf4c430, roughness: 0.25, metalness: 0.55 }),
   fabricLightGray: new THREE.MeshStandardMaterial({ color: 0xb8bcc4, roughness: 0.9 }),
   wardrobeGlossGray: new THREE.MeshStandardMaterial({ color: 0x8d959e, roughness: 0.25, metalness: 0.15 }),
-  mirror: new THREE.MeshStandardMaterial({ color: 0xc8dce8, roughness: 0.08, metalness: 0.88 }),
+  mirror: new THREE.MeshStandardMaterial({
+    map: createMirrorTexture(),
+    color: 0xf4f7fa,
+    roughness: 0.10,
+    metalness: 0.38,
+    emissive: 0x3b434c,
+    emissiveIntensity: 0.25,
+  }),
+  worktopSlate: new THREE.MeshStandardMaterial({
+    map: createWorktopSlateTexture(),
+    roughness: 0.48,
+    metalness: 0.06,
+  }),
   pinWood: new THREE.MeshStandardMaterial({ color: 0xd4a56a, roughness: 0.7 }),
   deckWood: new THREE.MeshStandardMaterial({
     map: createDeckTexture(),
@@ -457,6 +673,11 @@ export const MAT = {
     side: THREE.DoubleSide,
   }),
   ledGlow: new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe8a3, emissiveIntensity: 1.5 }),
+  warmBulb: new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffd27d, emissiveIntensity: 1.15, roughness: 0.25 }),
+  ledDiffuser: new THREE.MeshStandardMaterial({ color: 0xf7f8fa, emissive: 0xfff2d6, emissiveIntensity: 0.55, roughness: 0.35 }),
+  brass: new THREE.MeshStandardMaterial({ color: 0xb88b3b, roughness: 0.32, metalness: 0.72 }),
+  copperPipe: new THREE.MeshStandardMaterial({ color: 0xb56944, roughness: 0.38, metalness: 0.68 }),
+  worldMapRadiator: new THREE.MeshStandardMaterial({ map: createWorldMapTexture(), roughness: 0.42, metalness: 0.02 }),
   rearFurniture: new THREE.MeshStandardMaterial({ color: 0xc9c6bf, roughness: 0.8 }),
   clayNeutral: new THREE.MeshStandardMaterial({ color: 0xebe8e2, roughness: 0.92, metalness: 0.0 }),
 } as const;
@@ -535,6 +756,7 @@ const EXTRA_COLOR_LABELS: Record<string, string> = {
   fenceGreen: 'Grillage vert',
   floorParquet: 'Parquet bois',
   mirror: 'Miroir',
+  worktopSlate: 'Ardoise gris plan de travail',
   gravel: 'Dalle / Gravier clair',
   poolCoping: 'Margelle pierre claire',
   poolLiner: 'Bassin bleu clair',
@@ -547,6 +769,11 @@ const EXTRA_COLOR_LABELS: Record<string, string> = {
   guitarSunburst: 'Bois sunburst',
   guitarDarkGreen: 'Bois flammé vert sombre',
   awning: 'Toile rayée beige/écru',
+  worldMapRadiator: 'Carte du monde',
+  warmBulb: 'Ampoule chaude',
+  ledDiffuser: 'Diffuseur LED',
+  brass: 'Laiton doré',
+  copperPipe: 'Tube cuivre',
 };
 
 export function getColorLabel(key: string): string {

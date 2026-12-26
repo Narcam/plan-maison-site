@@ -4,7 +4,7 @@
 // =========================================================================
 import * as THREE from 'three';
 import type { PlanStructure } from './contracts/planSchema.ts';
-import { MAT, applyBoxTileUVs, getMaterial } from './materials.ts';
+import { applyBoxTileUVs, getMaterial } from './materials.ts';
 
 function makeBoxBounds(
   x1: number,
@@ -153,24 +153,6 @@ export function buildHouseStructure(
       );
       if (slab.id) mesh.name = slab.id;
       targetGroup.add(mesh);
-    }
-
-    // Pendant lights attached to ceiling group
-    for (const light of data.pendantLights) {
-      const ceilY = light.ceilingY ?? 2.5;
-      const cord = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.008, 0.008, 0.38, 8),
-        MAT.blackMetal
-      );
-      cord.position.set(light.x, ceilY - 0.19, light.z);
-      ceilingGroup.add(cord);
-
-      const shade = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.12, 0.16, 10, 1, true),
-        MAT.blackMetal
-      );
-      shade.position.set(light.x, ceilY - 0.4, light.z);
-      ceilingGroup.add(shade);
     }
 
     // Reference grid
