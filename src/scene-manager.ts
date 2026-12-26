@@ -34,6 +34,7 @@ export interface SceneStateSnapshot {
 
 export const GROUND_SUPPORT_TYPES = new Set<string>([
   'sol_exterieur',
+  'sol_carrelage_60',
   'zone_pelouse',
   'zone_parking',
   'talus_pente',

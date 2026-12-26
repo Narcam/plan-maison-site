@@ -4,7 +4,7 @@
 // =========================================================================
 import * as THREE from 'three';
 import type { PlanStructure } from './contracts/planSchema.ts';
-import { MAT, getMaterial } from './materials.ts';
+import { MAT, applyBoxTileUVs, getMaterial } from './materials.ts';
 
 function makeBoxBounds(
   x1: number,
@@ -14,12 +14,17 @@ function makeBoxBounds(
   z1: number,
   z2: number,
   mat: THREE.Material,
-  rotX = 0
+  rotX = 0,
+  worldTileUV = false
 ): THREE.Mesh {
   const w = Math.max(0.005, Math.abs(x2 - x1));
   const h = Math.max(0.005, Math.abs(y2 - y1));
   const d = Math.max(0.005, Math.abs(z2 - z1));
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const geom = new THREE.BoxGeometry(w, h, d);
+  if (worldTileUV) {
+    applyBoxTileUVs(geom, w, h, d);
+  }
+  const mesh = new THREE.Mesh(geom, mat);
   mesh.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
   if (rotX !== 0) {
     mesh.rotation.x = rotX;
@@ -143,7 +148,8 @@ export function buildHouseStructure(
         z1,
         z2,
         mat,
-        slab.rotX ?? 0
+        slab.rotX ?? 0,
+        slab.material === 'floorTile'
       );
       if (slab.id) mesh.name = slab.id;
       targetGroup.add(mesh);
