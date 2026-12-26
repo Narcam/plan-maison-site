@@ -131,6 +131,9 @@
           </label>
         </div>
 
+        <!-- Mount point for editor-only room label editor -->
+        <div id="editor-rooms-slot" class="contents"></div>
+
         <!-- Mount point for editor-only snap selector -->
         <div id="editor-snap-slot" class="contents"></div>
 
@@ -143,8 +146,8 @@
             <span>Orientation</span>
             <span
               class="px-1.5 py-0.5 rounded bg-slate-200/80 font-bold text-slate-700"
-              title="Nord (-Z) : Garage • Est (+X) : Chambres • Sud (+Z) : Terrasse • Ouest (-X) : Parking"
-            >N ↑ · E → · S ↓ · O ←</span>
+              title="Nord (-X) : Parking • Est (-Z) : Garage / appentis • Sud (+X) : Chambres • Ouest (+Z) : Terrasse / salon"
+            >N ← · E ↑ · S → · O ↓</span>
           </div>
           <div id="drive-updated-row" class="hidden flex items-center justify-between text-[11px] text-slate-500">
             <span>Mise à jour Drive</span>
@@ -244,12 +247,12 @@
     </div>
   </div>
 
-  <!-- Dynamic Compass HUD (N: -Z Garage, E: +X Chambres, S: +Z Terrasse, O: -X Parking) -->
+  <!-- Dynamic Compass HUD (N: -X Parking, E: -Z Garage/appentis, S: +X Chambres, O: +Z Terrasse/salon) -->
   <div
     id="compass-widget"
     class="compass-hud fixed z-20 pointer-events-none glass-panel rounded-full w-14 h-14 flex items-center justify-center"
-    aria-label="Boussole d'orientation (Nord côté garage, Est côté chambres)"
-    title="Nord (-Z) : Garage • Est (+X) : Chambres • Sud (+Z) : Terrasse • Ouest (-X) : Parking"
+    aria-label="Boussole d'orientation (Nord côté parking, Est côté garage / appentis)"
+    title="Nord (-X) : Parking • Est (-Z) : Garage / appentis • Sud (+X) : Chambres • Ouest (+Z) : Terrasse / salon"
   >
     <svg id="compass-dial" viewBox="0 0 64 64" class="w-12 h-12" aria-hidden="true">
       <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(15,23,42,0.16)" stroke-width="1.5" />
@@ -318,6 +321,15 @@
     </div>
   </template>
 
+  <template id="tpl-editor-rooms">
+    <details id="editor-rooms-details" class="border-t border-slate-200/80 pt-2.5 space-y-1.5">
+      <summary class="cursor-pointer text-[11px] font-bold text-slate-500 uppercase tracking-wide hover:text-slate-800">
+        Étiquettes des pièces
+      </summary>
+      <div id="editor-rooms-list" class="space-y-1.5 pt-1.5"></div>
+    </details>
+  </template>
+
   <template id="tpl-editor-snap">
     <div class="space-y-1.5 border-t border-slate-200/80 pt-2.5">
       <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Aimantation (grille)</span>
@@ -384,7 +396,7 @@
           </div>
           <div class="grid grid-cols-3 gap-1.5">
             <label class="flex flex-col">
-              <span class="text-[10px] text-slate-500">X (O→E)</span>
+              <span class="text-[10px] text-slate-500">X (N–S)</span>
               <input id="insp-x" type="number" step="0.05" class="num-input" />
             </label>
             <label class="flex flex-col">
@@ -392,7 +404,7 @@
               <input id="insp-y" type="number" step="0.05" class="num-input" />
             </label>
             <label class="flex flex-col">
-              <span class="text-[10px] text-slate-500">Z (N→S)</span>
+              <span class="text-[10px] text-slate-500">Z (E–O)</span>
               <input id="insp-z" type="number" step="0.05" class="num-input" />
             </label>
           </div>
