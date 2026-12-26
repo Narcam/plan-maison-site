@@ -99,6 +99,73 @@ export function renameRoomLabelInList(
   return { changed: true, oldLabel, newLabel: trimmed };
 }
 
+/**
+ * Pure idempotent migration converting legacy static corridor mirror slabs
+ * (corridor_mirror_frame / corridor_mirror_glass) into an editable furniture item.
+ */
+export function migrateLegacyCorridorMirror(plan: PlanMaison): PlanMaison {
+  const mirrorSlabIds = new Set(['corridor_mirror_frame', 'corridor_mirror_glass']);
+  const legacySlabs = plan.structure.slabs.filter((s) => s.id && mirrorSlabIds.has(s.id));
+  if (legacySlabs.length === 0) return plan;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (const s of legacySlabs) {
+    minX = Math.min(minX, s.x1, s.x2);
+    maxX = Math.max(maxX, s.x1, s.x2);
+    minY = Math.min(minY, s.y1, s.y2);
+    maxY = Math.max(maxY, s.y1, s.y2);
+    minZ = Math.min(minZ, s.z1, s.z2);
+    maxZ = Math.max(maxZ, s.z1, s.z2);
+  }
+
+  const remainingSlabs = plan.structure.slabs.filter((s) => !s.id || !mirrorSlabIds.has(s.id));
+  const alreadyMigrated = plan.items.some(
+    (it) => it.id === 'item_corridor_mirror' || it.type === 'miroir_couloir'
+  );
+
+  const frameSlab = legacySlabs.find((s) => s.id === 'corridor_mirror_frame');
+  const glassSlab = legacySlabs.find((s) => s.id === 'corridor_mirror_glass');
+  const refSlab = frameSlab ?? glassSlab ?? legacySlabs[0];
+
+  const nextItems = alreadyMigrated
+    ? plan.items
+    : [
+        ...plan.items,
+        {
+          id: 'item_corridor_mirror',
+          layer: 'furniture' as const,
+          type: 'miroir_couloir',
+          name: 'Miroir du couloir',
+          zone: 'Couloir',
+          x: Math.round(((minX + maxX) / 2) * 100) / 100,
+          y: Math.round(minY * 100) / 100,
+          z: Math.round(((minZ + maxZ) / 2) * 100) / 100,
+          rotY: 0,
+          w: Math.round(Math.max(0.05, maxX - minX) * 100) / 100,
+          h: Math.round(Math.max(0.05, maxY - minY) * 100) / 100,
+          d: Math.round(Math.max(0.05, maxZ - minZ) * 100) / 100,
+          color: frameSlab?.material || 'blackMetal',
+          locked: false,
+          isRear: refSlab.group === 'rear',
+        },
+      ];
+
+  return {
+    ...plan,
+    structure: {
+      ...plan.structure,
+      slabs: remainingSlabs,
+    },
+    items: nextItems,
+  };
+}
+
 export interface SceneManager {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -197,7 +264,7 @@ export function createSceneManager(
   options: SceneManagerOptions = {}
 ): SceneManager {
   const isReadOnly = options.readOnly === true;
-  let activePlan: PlanMaison = structuredClone(initialPlan);
+  let activePlan: PlanMaison = migrateLegacyCorridorMirror(structuredClone(initialPlan));
   let activeRooms: PlanRoom[] = activePlan.rooms;
   let activePresets: CameraPreset[] = activePlan.cameraPresets;
 
@@ -464,7 +531,7 @@ export function createSceneManager(
   }
 
   function loadPlan(plan: PlanMaison, resetCamera = true): void {
-    activePlan = structuredClone(plan);
+    activePlan = migrateLegacyCorridorMirror(structuredClone(plan));
     activeRooms = activePlan.rooms;
     activePresets = activePlan.cameraPresets;
 
