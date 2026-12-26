@@ -57,6 +57,8 @@ export interface EditorControls {
   getEditLayer: () => PlanItemLayer;
   setMode: (mode: EditorMode) => void;
   setAllowMoveY: (allow: boolean) => void;
+  setFollowGround: (enabled: boolean) => void;
+  snapSelectedToGround: () => number;
   setSnap: (val: string) => void;
   setGizmoVisible: (visible: boolean) => void;
   setEnabled: (enabled: boolean) => void;
@@ -138,6 +140,7 @@ export function createEditorControls(
   let editLayer: PlanItemLayer = 'furniture';
   let currentMode: EditorMode = 'translate';
   let allowMoveY = false;
+  let followGround = true;
   let snapValue = 0.05;
   let isEnabled = true;
   let gizmoVisible = true;
@@ -149,6 +152,7 @@ export function createEditorControls(
   // Group drag baseline
   const groupDragStartPivot = new THREE.Vector3();
   const groupDragStartItems = new Map<string, { x: number; y: number; z: number }>();
+  const dragGroundAttached = new Map<string, boolean>();
 
   // Resize drag baseline
   let activeResizeHandle: ResizeHandleId | null = null;
@@ -362,6 +366,38 @@ export function createEditorControls(
     applyAxisVisibility();
   }
 
+  function setFollowGround(enabled: boolean): void {
+    followGround = enabled;
+  }
+
+  function snapSelectedToGround(): number {
+    const unlockedIds = getUnlockedSelectedIds();
+    if (unlockedIds.length === 0) return 0;
+    const excludeSet = new Set(unlockedIds);
+    let updatedCount = 0;
+    pushUndoSnapshot();
+    for (const id of unlockedIds) {
+      const data = sceneManager.getItem(id);
+      if (!data) continue;
+      const supportY = sceneManager.getSupportHeightAt(data.x, data.z, excludeSet);
+      if (supportY !== null && Math.abs(data.y - supportY) > 0.001) {
+        sceneManager.updateItemTransform(id, { y: supportY });
+        updatedCount++;
+      }
+    }
+    if (updatedCount > 0) {
+      syncActiveGizmo();
+      saveToLocalStorage();
+      if (selectedIds.length === 1) {
+        const updated = sceneManager.getItem(selectedIds[0]);
+        if (updated) callbacks.onItemChanged?.(updated);
+      } else {
+        callbacks.onSelect?.(getSelectedItems());
+      }
+    }
+    return updatedCount;
+  }
+
   function setSnap(val: string): void {
     snapValue = parseFloat(val) || 0;
     transformControls.setTranslationSnap(snapValue > 0 ? snapValue : null);
@@ -395,6 +431,18 @@ export function createEditorControls(
     if (dragging) {
       isDraggingGizmo = true;
       pushUndoSnapshot();
+      dragGroundAttached.clear();
+      const selectedSet = new Set(selectedIds);
+      for (const id of getUnlockedSelectedIds()) {
+        const item = sceneManager.getItem(id);
+        if (!item || item.layer !== 'furniture') {
+          dragGroundAttached.set(id, false);
+          continue;
+        }
+        const supportY = sceneManager.getSupportHeightAt(item.x, item.z, selectedSet);
+        const isOnGround = supportY !== null && Math.abs(item.y - supportY) <= 0.12;
+        dragGroundAttached.set(id, isOnGround);
+      }
       if (selectedIds.length > 1) {
         groupDragStartPivot.copy(groupPivot.position);
         groupDragStartItems.clear();
@@ -407,6 +455,7 @@ export function createEditorControls(
       }
     } else {
       isDraggingGizmo = false;
+      dragGroundAttached.clear();
       justFinishedDrag = true;
       window.setTimeout(() => {
         justFinishedDrag = false;
@@ -427,10 +476,25 @@ export function createEditorControls(
       if (!group || !data) return;
       _fwd.set(0, 0, 1).applyQuaternion(group.quaternion);
       const rotDeg = Math.round(THREE.MathUtils.radToDeg(Math.atan2(_fwd.x, _fwd.z)) * 10) / 10;
+      const nextX = round2(group.position.x);
+      let nextY = round2(group.position.y);
+      const nextZ = round2(group.position.z);
+      if (
+        currentMode === 'translate' &&
+        !allowMoveY &&
+        followGround &&
+        data.layer === 'furniture' &&
+        dragGroundAttached.get(id)
+      ) {
+        const supportY = sceneManager.getSupportHeightAt(nextX, nextZ, new Set([id]));
+        if (supportY !== null) {
+          nextY = supportY;
+        }
+      }
       sceneManager.updateItemTransform(id, {
-        x: round2(group.position.x),
-        y: round2(group.position.y),
-        z: round2(group.position.z),
+        x: nextX,
+        y: nextY,
+        z: nextZ,
         rotY: rotDeg,
       });
       callbacks.onItemChanged?.(data);
@@ -444,11 +508,26 @@ export function createEditorControls(
       if (!allowMoveY) {
         groupPivot.position.y = groupDragStartPivot.y;
       }
+      const selectedSet = new Set(selectedIds);
       for (const [id, startPos] of groupDragStartItems.entries()) {
+        const nextX = round2(startPos.x + dx);
+        let nextY = round2(startPos.y + dy);
+        const nextZ = round2(startPos.z + dz);
+        if (
+          currentMode === 'translate' &&
+          !allowMoveY &&
+          followGround &&
+          dragGroundAttached.get(id)
+        ) {
+          const supportY = sceneManager.getSupportHeightAt(nextX, nextZ, selectedSet);
+          if (supportY !== null) {
+            nextY = supportY;
+          }
+        }
         sceneManager.updateItemTransform(id, {
-          x: round2(startPos.x + dx),
-          y: round2(startPos.y + dy),
-          z: round2(startPos.z + dz),
+          x: nextX,
+          y: nextY,
+          z: nextZ,
         });
       }
     }
@@ -863,6 +942,8 @@ export function createEditorControls(
     getEditLayer: () => editLayer,
     setMode,
     setAllowMoveY,
+    setFollowGround,
+    snapSelectedToGround,
     setSnap,
     setGizmoVisible,
     setEnabled,

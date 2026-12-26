@@ -330,6 +330,21 @@ export const MAT = {
   foliageLight: new THREE.MeshStandardMaterial({ color: 0x629444, roughness: 0.88 }),
   olive: new THREE.MeshStandardMaterial({ color: 0x6f8760, roughness: 0.9 }),
   fenceGreen: new THREE.MeshStandardMaterial({ color: 0x2d6b3f, roughness: 0.6, metalness: 0.3 }),
+  pavingBeige: new THREE.MeshStandardMaterial({
+    color: 0xd6c2ae,
+    roughness: 0.82,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  }),
+  hoopOrange: new THREE.MeshStandardMaterial({ color: 0xe85d26, roughness: 0.4 }),
+  netMesh: new THREE.MeshStandardMaterial({
+    color: 0x1e2328,
+    roughness: 0.9,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+  }),
   ledGlow: new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe8a3, emissiveIntensity: 1.5 }),
   rearFurniture: new THREE.MeshStandardMaterial({ color: 0xc9c6bf, roughness: 0.8 }),
   clayNeutral: new THREE.MeshStandardMaterial({ color: 0xebe8e2, roughness: 0.92, metalness: 0.0 }),
@@ -368,6 +383,13 @@ export const COLOR_PALETTE: PaletteEntry[] = [
   { key: 'binYellow', label: 'Jaune vif', hex: '#e0b422' },
   { key: 'terracotta', label: 'Terre cuite', hex: '#b85c3c' },
   { key: 'burgundy', label: 'Bordeaux', hex: '#6e2430' },
+  { key: 'lawn', label: 'Pelouse', hex: '#5d8c46' },
+  { key: 'gravel', label: 'Gravier clair', hex: '#d4cec2' },
+  { key: 'pavingBeige', label: 'Dallage beige', hex: '#d6c2ae' },
+  { key: 'deckWood', label: 'Bois terrasse', hex: '#9c7b5c' },
+  { key: 'concreteBlock', label: 'Béton / Parpaing', hex: '#9ea3a8' },
+  { key: 'floorGarage', label: 'Béton lisse', hex: '#b8bcc2' },
+  { key: 'fenceGreen', label: 'Vert clôture', hex: '#2d6b3f' },
 ];
 
 const MAT_RECORD: Record<string, THREE.Material> = MAT;
@@ -405,6 +427,9 @@ const EXTRA_COLOR_LABELS: Record<string, string> = {
   poolLiner: 'Bassin bleu clair',
   poolWater: 'Eau turquoise',
   concreteBlock: 'Parpaing / Béton gris brut',
+  pavingBeige: 'Dallage beige',
+  hoopOrange: 'Orange arceau',
+  netMesh: 'Filet noir',
 };
 
 export function getColorLabel(key: string): string {

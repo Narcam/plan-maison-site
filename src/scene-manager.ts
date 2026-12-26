@@ -32,6 +32,42 @@ export interface SceneStateSnapshot {
   eyeLevelMode: boolean;
 }
 
+export const GROUND_SUPPORT_TYPES = new Set<string>([
+  'sol_exterieur',
+  'zone_pelouse',
+  'zone_parking',
+  'talus_pente',
+  'garden_lawn',
+  'garden_slab',
+  'stairs_wood',
+  'stairs_terracotta',
+  'stairs_concrete',
+  'escalier_terrasse_inverse',
+  'escalier_parpaing',
+  'escalier_exterieur_dalle',
+  'caillebotis_bois',
+]);
+
+/**
+ * Computes the CSS clockwise rotation (in degrees) for the N/E/S/O compass dial
+ * given the camera's forward vector and up vector on the horizontal (X, Z) plane.
+ * Mapping: North = -Z, East = +X, South = +Z, West = -X.
+ */
+export function computeCompassRotationDeg(
+  dirX: number,
+  dirZ: number,
+  upX: number,
+  upZ: number
+): number {
+  const horizLen = Math.hypot(dirX, dirZ);
+  const hx = horizLen >= 0.05 ? dirX : upX;
+  const hz = horizLen >= 0.05 ? dirZ : upZ;
+  if (Math.hypot(hx, hz) < 1e-6) return 0;
+  const deg = -THREE.MathUtils.radToDeg(Math.atan2(hx, -hz));
+  // Normalize to [-180, 180]
+  return ((deg + 540) % 360) - 180;
+}
+
 export interface SceneManager {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -67,6 +103,8 @@ export interface SceneManager {
   goToPreset: (presetId: string) => void;
   setEyeLevelMode: (enabled: boolean) => void;
   recenterCamera: () => void;
+  getSupportHeightAt: (x: number, z: number, excludeIds?: Set<string>) => number | null;
+  getCompassRotationDeg: () => number;
   getViewportCenterPoint: () => { x: number; y: number; z: number; zone: string; isRear: boolean };
   getVisibleItemsInFrustum: (viewMode?: string) => VisibleFrustumItem[];
   getState: () => SceneStateSnapshot;
@@ -675,19 +713,106 @@ export function createSceneManager(
     }
   }
 
-  // Get ground point under center of screen using dynamic room bounds
+  // Collect visible ground/slab/slope/stairs meshes for support height detection
+  function getGroundSupportMeshes(excludeIds?: Set<string>): THREE.Mesh[] {
+    const meshes: THREE.Mesh[] = [];
+    const structureGroups = [
+      structure.staticFloorsGroup,
+      structure.terraceGardenGroup,
+      structure.rearHouseGroup,
+    ];
+    for (const grp of structureGroups) {
+      if (!grp.visible) continue;
+      grp.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.visible) {
+          meshes.push(child);
+        }
+      });
+    }
+    for (const entry of itemsMap.values()) {
+      if (!entry.group.visible) continue;
+      if (excludeIds?.has(entry.data.id)) continue;
+      if (!GROUND_SUPPORT_TYPES.has(entry.data.type)) continue;
+      entry.group.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.visible) {
+          meshes.push(child);
+        }
+      });
+    }
+    return meshes;
+  }
+
+  const downRaycaster = new THREE.Raycaster();
+  const downOrigin = new THREE.Vector3();
+  const downDir = new THREE.Vector3(0, -1, 0);
+  const hitNormalWorld = new THREE.Vector3();
+  const normalMat = new THREE.Matrix3();
+
+  function getSupportHeightAt(x: number, z: number, excludeIds?: Set<string>): number | null {
+    const meshes = getGroundSupportMeshes(excludeIds);
+    if (meshes.length === 0) return null;
+    downOrigin.set(x, 10, z);
+    downRaycaster.set(downOrigin, downDir);
+    const hits = downRaycaster.intersectObjects(meshes, false);
+    let bestY: number | null = null;
+    for (const hit of hits) {
+      if (hit.point.y > 1.5) continue;
+      if (hit.face) {
+        normalMat.getNormalMatrix(hit.object.matrixWorld);
+        hitNormalWorld.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+        if (hitNormalWorld.y <= 0.35) continue;
+      }
+      if (bestY === null || hit.point.y > bestY) {
+        bestY = hit.point.y;
+      }
+    }
+    return bestY !== null ? Math.round(bestY * 100) / 100 : null;
+  }
+
+  const compassDir = new THREE.Vector3();
+  const compassUp = new THREE.Vector3();
+  function getCompassRotationDeg(): number {
+    camera.getWorldDirection(compassDir);
+    compassUp.copy(camera.up).applyQuaternion(camera.quaternion);
+    return computeCompassRotationDeg(compassDir.x, compassDir.z, compassUp.x, compassUp.z);
+  }
+
+  // Get ground point under center of screen using support meshes + dynamic room bounds
   const raycaster = new THREE.Raycaster();
   function getViewportCenterPoint(): { x: number; y: number; z: number; zone: string; isRear: boolean } {
     const { grid } = activePlan.structure;
     const defaultRoom = activeRooms[0];
     raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const hit = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(plane, hit)) {
-      const x = THREE.MathUtils.clamp(hit.x, grid.minX, grid.maxX);
-      const z = THREE.MathUtils.clamp(hit.z, grid.minZ, grid.maxZ);
+
+    const supportMeshes = getGroundSupportMeshes();
+    let hitPoint: THREE.Vector3 | null = null;
+    if (supportMeshes.length > 0) {
+      const supportHits = raycaster.intersectObjects(supportMeshes, false);
+      for (const h of supportHits) {
+        if (h.point.y > 1.5) continue;
+        if (h.face) {
+          normalMat.getNormalMatrix(h.object.matrixWorld);
+          hitNormalWorld.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+          if (hitNormalWorld.y <= 0.35) continue;
+        }
+        hitPoint = h.point;
+        break;
+      }
+    }
+
+    if (!hitPoint) {
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const fallbackHit = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(plane, fallbackHit)) {
+        hitPoint = fallbackHit;
+      }
+    }
+
+    if (hitPoint) {
+      const x = THREE.MathUtils.clamp(hitPoint.x, grid.minX, grid.maxX);
+      const z = THREE.MathUtils.clamp(hitPoint.z, grid.minZ, grid.maxZ);
       let zone = defaultRoom?.label ?? 'Pièce principale';
-      let y = 0;
+      let roomFloorY = 0;
       let isRear = false;
 
       for (const room of activeRooms) {
@@ -699,14 +824,15 @@ export function createSceneManager(
         const maxZ = Math.max(b.z1, b.z2);
         if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
           zone = room.label;
-          y = b.floorY ?? 0;
+          roomFloorY = b.floorY ?? 0;
           isRear = room.isRear;
           break;
         }
       }
+      const detectedY = getSupportHeightAt(x, z);
       return {
         x: Math.round(x * 20) / 20,
-        y,
+        y: detectedY !== null ? detectedY : roomFloorY,
         z: Math.round(z * 20) / 20,
         zone,
         isRear,
@@ -824,6 +950,8 @@ export function createSceneManager(
     goToPreset,
     setEyeLevelMode,
     recenterCamera,
+    getSupportHeightAt,
+    getCompassRotationDeg,
     getViewportCenterPoint,
     getVisibleItemsInFrustum,
     getState: () => ({
