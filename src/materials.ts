@@ -469,6 +469,7 @@ const EXTRA_COLOR_LABELS: Record<string, string> = {
   netMesh: 'Filet noir',
   tintedGlass: 'Vitrage teinté',
   guitarSunburst: 'Bois sunburst',
+  awning: 'Toile rayée beige/écru',
 };
 
 export function getColorLabel(key: string): string {
