@@ -787,6 +787,7 @@ async function bootstrap(): Promise<void> {
     const inspLockBtn = getEl<HTMLButtonElement>('insp-lock-btn');
     const inspDupBtn = getEl<HTMLButtonElement>('insp-dup-btn');
     const inspDelBtn = getEl<HTMLButtonElement>('insp-del-btn');
+    const btnSnapGround = getEl<HTMLButtonElement>('btn-snap-ground');
     const rotBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.rot-btn'));
     const toolTranslateBtn = getEl<HTMLButtonElement>('tool-translate');
     const toolRotateBtn = getEl<HTMLButtonElement>('tool-rotate');
@@ -858,6 +859,7 @@ async function bootstrap(): Promise<void> {
           btn.classList.toggle('active', allSameColor && btn.dataset['colorKey'] === firstColor);
         });
         inspDelBtn.textContent = '🗑 Suppr.';
+        btnSnapGround.disabled = lockedCount === items.length;
         isUpdatingInspectorUI = false;
         return;
       }
@@ -870,6 +872,7 @@ async function bootstrap(): Promise<void> {
       inspLockBtn.textContent = data.locked ? '🔓 Déverr.' : '🔒 Verrou';
       setSingleFieldsDisabled(false);
       toolResizeBtn.disabled = Boolean(data.locked);
+      btnSnapGround.disabled = Boolean(data.locked);
 
       inspNameInput.value = data.name;
       inspZoneInput.value = data.zone;
@@ -1069,6 +1072,21 @@ async function bootstrap(): Promise<void> {
     toolResizeBtn.addEventListener('click', () => controls.setMode('resize'));
     getEl<HTMLInputElement>('toggle-move-y').addEventListener('change', (e) => {
       controls.setAllowMoveY((e.currentTarget as HTMLInputElement).checked);
+    });
+    getEl<HTMLInputElement>('toggle-follow-ground').addEventListener('change', (e) => {
+      controls.setFollowGround((e.currentTarget as HTMLInputElement).checked);
+    });
+    btnSnapGround.addEventListener('click', () => {
+      const updated = controls.snapSelectedToGround();
+      if (updated > 0) {
+        showToast(
+          updated > 1
+            ? `${updated} éléments alignés sur le sol`
+            : 'Hauteur alignée sur le sol'
+        );
+      } else {
+        showToast('Déjà aligné sur le sol (ou aucun support détecté)');
+      }
     });
 
     inspNameInput.addEventListener('change', () => {
@@ -1399,7 +1417,16 @@ async function bootstrap(): Promise<void> {
     showToast,
   });
 
-  sceneManager.startLoop();
+  const compassDialEl = document.getElementById('compass-dial');
+  let lastCompassDeg: number | null = null;
+  sceneManager.startLoop(() => {
+    if (!compassDialEl) return;
+    const deg = Math.round(sceneManager.getCompassRotationDeg() * 10) / 10;
+    if (lastCompassDeg === null || Math.abs(deg - lastCompassDeg) >= 0.2) {
+      lastCompassDeg = deg;
+      compassDialEl.style.transform = `rotate(${deg}deg)`;
+    }
+  });
 }
 
 void bootstrap().catch((err) => {
